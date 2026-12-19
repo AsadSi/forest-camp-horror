@@ -128,7 +128,7 @@ namespace ForestCamp
 
             // Body: bob while moving, lean into a run, or stand up as a stump.
             float lean = runLean * Mathf.Clamp01((speed - 2f) / 3f);
-            float stumpPitch = -82f * stump;
+            float stumpPitch = 82f * stump; // tail down, head and root-antlers up
             float bob = Mathf.Abs(Mathf.Sin(phase)) * 3f * move;
             Rotate(bodyJoint, bodyRest, right, lean + bob + stumpPitch, fwd, Mathf.Sin(t * 0.7f) * 2f * (1f - move));
 

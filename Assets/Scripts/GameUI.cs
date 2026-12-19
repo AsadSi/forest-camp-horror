@@ -24,6 +24,7 @@ namespace ForestCamp
         Text endBody;
         float hintTimer;
         MonsterAI[] monsters;
+        int wakeHintFrame = -1;
 
         static readonly Color Pale = new Color(0.85f, 0.85f, 0.8f, 0.9f);
 
@@ -61,7 +62,9 @@ namespace ForestCamp
 
         void OnMonsterWoke(MonsterAI monster)
         {
-            if (!string.IsNullOrEmpty(monster.WakeMessage)) ShowHint(monster.WakeMessage, 6f);
+            if (string.IsNullOrEmpty(monster.WakeMessage)) return;
+            wakeHintFrame = Time.frameCount; // a creature waking matters more than the key message
+            ShowHint(monster.WakeMessage, 6f);
         }
 
         void Update()
@@ -85,7 +88,8 @@ namespace ForestCamp
         void OnKeyCollected(int count)
         {
             keysText.text = $"Keys {count}/{GameManager.Instance.TotalKeys}";
-            if (count > 0 && count < GameManager.Instance.TotalKeys) ShowHint("You found a key. Something heard it.", 3f);
+            if (count > 0 && count < GameManager.Instance.TotalKeys && wakeHintFrame != Time.frameCount)
+                ShowHint("You found a key. Something heard it.", 3f);
         }
 
         void OnAllKeys() => ShowHint("All keys found. The gate is open. RUN.", 5f);

@@ -97,6 +97,8 @@ namespace ForestCamp
             if (player == null) player = FindAnyObjectByType<PlayerController>();
             if (flashlight == null) flashlight = FindAnyObjectByType<Flashlight>();
             if (eyes == null) eyes = transform;
+            // Decide the starting state here (not in Start) so MonsterAnimator already sees it in its Start.
+            State = wakeAtKeys > 0 ? MonsterState.Dormant : ambush ? MonsterState.Rooted : MonsterState.Patrol;
         }
 
         void Start()
@@ -227,8 +229,11 @@ namespace ForestCamp
         {
             stateTimer += Time.deltaTime;
             float trigger = ambushTriggerRange + sensesPerKey * Keys * 0.3f;
-            bool spotted = DistanceToPlayer <= trigger && CanSeePlayer;
-            if (spotted || (player.IsSprinting && DistanceToPlayer <= trigger * 1.5f))
+            // It feels footsteps through its roots: walking past is enough, crouching lets you sneak by.
+            bool close = DistanceToPlayer <= trigger;
+            bool felt = close && player.IsMoving && !player.IsCrouching;
+            bool spotted = close && CanSeePlayer;
+            if (spotted || felt || (player.IsSprinting && DistanceToPlayer <= trigger * 1.5f))
             {
                 lastSeenTime = Time.time;
                 lastKnownPosition = playerPos;
