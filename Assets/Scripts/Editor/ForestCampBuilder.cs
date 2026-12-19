@@ -531,6 +531,7 @@ namespace ForestCamp.EditorTools
             public float Stride = 28f, HeadTilt;
             public float TerritoryRadius;
             public Vector3[] Route;
+            public Vector3[] EmergePoints;
         }
 
         static void BuildCreatures(PlayerController player, Flashlight flashlight)
@@ -562,6 +563,8 @@ namespace ForestCamp.EditorTools
                     Height = 2.3f, Radius = 0.4f, EyeHeight = 2.05f, Patrol = 1.2f, Investigate = 2.2f, Chase = 3.2f,
                     SprintHear = 16f, WalkHear = 5f, Voice = CreatureAudio.Voice.Drowned, StepStride = 0.9f, HideWhileDormant = true, Stride = 18f, HeadTilt = -8f,
                     TerritoryRadius = 26f,
+                    // Shore spots around the lake; it climbs out at the one furthest from the player.
+                    EmergePoints = new[] { DrownedSpawn, new Vector3(20, 0, -30), new Vector3(36, 0, -39), new Vector3(48, 0, -24) },
                     Route = new[]
                     {
                         new Vector3(20, 0, -10), new Vector3(20, 0, -38), new Vector3(35, 0, -41), new Vector3(50, 0, -38),
@@ -662,6 +665,18 @@ namespace ForestCamp.EditorTools
             {
                 so.FindProperty("territoryCenter").objectReferenceValue = lake;
                 so.FindProperty("territoryRadius").floatValue = c.TerritoryRadius;
+            }
+            if (c.EmergePoints != null)
+            {
+                var emerge = so.FindProperty("emergePoints");
+                emerge.arraySize = c.EmergePoints.Length;
+                for (int i = 0; i < c.EmergePoints.Length; i++)
+                {
+                    var e = new GameObject("Emerge " + i).transform;
+                    e.SetParent(route, false);
+                    e.position = c.EmergePoints[i];
+                    emerge.GetArrayElementAtIndex(i).objectReferenceValue = e;
+                }
             }
             var arr = so.FindProperty("patrolPoints");
             arr.arraySize = points.Count;

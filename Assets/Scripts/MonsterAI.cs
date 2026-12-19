@@ -28,6 +28,10 @@ namespace ForestCamp
         [SerializeField, TextArea] string wakeMessage = "";
         [Tooltip("Sleeps until the player has this many keys. 0 = awake from the start.")]
         [SerializeField] int wakeAtKeys;
+        [Tooltip("Where it may climb out when it wakes (e.g. lake shore). It picks the one furthest from the player by path, so it never wakes up blocking you in.")]
+        [SerializeField] Transform[] emergePoints;
+        [Tooltip("Seconds after waking (while it rises) before it can sense or chase.")]
+        [SerializeField] float wakeGrace = 3.5f;
 
         [Header("References")]
         [SerializeField] PlayerController player;
@@ -75,6 +79,7 @@ namespace ForestCamp
         int patrolIndex;
         float stateTimer;
         float lastSeenTime = -999f;
+        float wokeAt = -999f;
         Vector3 lastKnownPosition;
 
         public MonsterState State { get; private set; } = MonsterState.Patrol;
@@ -135,8 +140,30 @@ namespace ForestCamp
 
         void WakeUp()
         {
+            MoveToEmergePoint();
+            wokeAt = Time.time;
             EnterState(ambush ? MonsterState.Rooted : MonsterState.Patrol);
             Woke?.Invoke(this);
+        }
+
+        /// <summary>Starts from the hidden spot furthest (by walking distance) from the player.</summary>
+        void MoveToEmergePoint()
+        {
+            if (emergePoints == null || emergePoints.Length == 0 || player == null) return;
+            if (!NavMesh.SamplePosition(player.transform.position, out NavMeshHit playerHit, 3f, NavMesh.AllAreas)) return;
+            var path = new NavMeshPath();
+            Vector3? best = null;
+            float bestLength = -1f;
+            foreach (var p in emergePoints)
+            {
+                if (p == null || !NavMesh.SamplePosition(p.position, out NavMeshHit hit, 3f, NavMesh.AllAreas)) continue;
+                if (!NavMesh.CalculatePath(hit.position, playerHit.position, NavMesh.AllAreas, path)) continue;
+                float length = 0f;
+                for (int i = 1; i < path.corners.Length; i++) length += Vector3.Distance(path.corners[i - 1], path.corners[i]);
+                if (length > bestLength) { bestLength = length; best = hit.position; }
+            }
+            // Still hidden at this point (it rises after waking), so it isn't seen to move.
+            if (best.HasValue) agent.Warp(best.Value);
         }
 
         void OnGameEnded(GameState _)
@@ -151,6 +178,7 @@ namespace ForestCamp
 
             Vector3 playerPos = player.transform.position;
             DistanceToPlayer = Vector3.Distance(Flat(transform.position), Flat(playerPos));
+            if (Time.time - wokeAt < wakeGrace) return; // still rising out of the lake / ground
             CanSeePlayer = SeesPlayer();
 
             // Antler Hollow: the beam pins it in place.
