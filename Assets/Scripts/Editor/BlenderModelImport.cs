@@ -7,7 +7,7 @@ namespace ForestCamp.EditorTools
     {
         void OnPreprocessModel()
         {
-            if (!assetPath.StartsWith("Assets/Art/Monsters/") && !assetPath.StartsWith("Assets/Art/Props/")) return;
+            if (!assetPath.StartsWith("Assets/Art/")) return;
             var importer = (ModelImporter)assetImporter;
             importer.bakeAxisConversion = true;   // Blender Z-up -> Unity Y-up without a -90° root rotation
             importer.importAnimation = false;     // limbs are animated in code (MonsterAnimator)

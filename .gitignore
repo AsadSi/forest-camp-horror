@@ -24,3 +24,6 @@
 
 # Local secrets (Sketchfab API token)
 .env
+
+# Downloaded source models (converted copies live in Assets/Art/Scenery)
+/.downloads/
