@@ -88,6 +88,7 @@ namespace ForestCamp.EditorTools
             var player = BuildPlayer(out var flashlight, out var volume);
             BuildAtmosphere(player.transform);
             BuildCreatures(player, flashlight);
+            BuildCompanion(player);
 
             var tension = new GameObject("Tension").AddComponent<TensionEffect>();
             SetRef(tension, "volume", volume);
@@ -109,13 +110,13 @@ namespace ForestCamp.EditorTools
 
         static void SetupLighting()
         {
-            var fogColor = new Color(0.15f, 0.17f, 0.22f); // cold blue fog: everything dark reads as a silhouette against it
+            var fogColor = new Color(0.24f, 0.27f, 0.33f); // lighter cold fog: shapes stay readable, it still feels like night
             RenderSettings.skybox = null;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.08f, 0.09f, 0.12f);
+            RenderSettings.ambientLight = new Color(0.22f, 0.24f, 0.3f); // brighter night so the player can see
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.045f;
+            RenderSettings.fogDensity = 0.032f;
             RenderSettings.fogColor = fogColor;
             RenderSettings.sun = null;
 
@@ -123,7 +124,7 @@ namespace ForestCamp.EditorTools
             var moon = new GameObject("Moonlight").AddComponent<Light>();
             moon.type = LightType.Directional;
             moon.color = new Color(0.55f, 0.65f, 0.9f);
-            moon.intensity = 0.15f;
+            moon.intensity = 0.8f;
             moon.shadows = LightShadows.Soft;
             moon.transform.rotation = Quaternion.Euler(35f, -40f, 0f);
         }
@@ -641,7 +642,7 @@ namespace ForestCamp.EditorTools
             light.range = 30f;
             light.spotAngle = 52f;
             light.innerSpotAngle = 22f;
-            light.intensity = 500f; // candela (URP physical light units)
+            light.intensity = 700f; // candela (URP physical light units)
             light.shadows = LightShadows.Soft;
             flashlight = lightGo.AddComponent<Flashlight>();
 
@@ -672,7 +673,7 @@ namespace ForestCamp.EditorTools
             aberration.intensity.Override(0f);
             var color = profile.Add<ColorAdjustments>(true);
             color.saturation.Override(-45f);
-            color.postExposure.Override(0.2f);
+            color.postExposure.Override(0.8f);
             var tone = profile.Add<Tonemapping>(true);
             tone.mode.Override(TonemappingMode.ACES);
             foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
@@ -1064,6 +1065,46 @@ namespace ForestCamp.EditorTools
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
             return animator;
+        }
+
+        /// <summary>
+        /// The friend: Alleyana (local-only asset, like the zombie). Skipped with a warning if the file
+        /// isn't there, so a fresh clone of the repo still builds.
+        /// </summary>
+        static void BuildCompanion(PlayerController player)
+        {
+            const string path = "Assets/Art/LocalOnly/Alleyana/Alleyana.fbx";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+            {
+                Debug.LogWarning("[ForestCampBuilder] No companion model at " + path + "; building without the friend.");
+                return;
+            }
+            var go = new GameObject("Friend (Alleyana)");
+            go.transform.position = PlayerSpawn + new Vector3(1.5f, 0, -2f);
+            var model = new GameObject("Model");
+            model.transform.SetParent(go.transform, false);
+            model.transform.localRotation = Quaternion.Euler(0, 180f, 0); // exported facing away
+            var inst = Instantiate(path, model.transform);
+            inst.transform.localScale = Vector3.one * 10.6f; // the file is ~16 cm tall -> ~1.7 m
+            const string tex = "Assets/Art/LocalOnly/Alleyana/mn_vonr_00_";
+            CharacterMaterials(inst, "Alleyana", new Dictionary<string, string>
+            {
+                { "mn_vonr_00_upper_mi", tex + "upper_d.png" }, { "mn_vonr_00_upper_mi_a", tex + "upper_d.png" },
+                { "mn_vonr_00_upper1_mi", tex + "upper1_d.png" }, { "mn_vonr_00_body_mi", tex + "body_d.png" },
+                { "mn_vonr_00_face_mi", tex + "face_d.png" }, { "mn_vonr_00_hair_msk_mi", tex + "hair_d.png" },
+                { "mn_vonr_00_hair_trn_mi", tex + "hair_d.png" },
+            }, new Color(0.6f, 0.6f, 0.62f)); // a bit dimmer so the flashlight doesn't blow her out
+            var animator = AddLoopingAnimator(inst, path, "Alleyana");
+
+            var agent = go.AddComponent<NavMeshAgent>();
+            agent.radius = 0.3f;
+            agent.height = 1.7f;
+            agent.acceleration = 16f;
+            agent.angularSpeed = 540f;
+            agent.stoppingDistance = 0.5f;
+            agent.enabled = false; // Companion.Start enables it once the NavMesh is loaded
+            var friend = go.AddComponent<Companion>();
+            SetRef(friend, "animator", animator);
         }
 
         static GameObject Instantiate(string assetPath, Transform parent)

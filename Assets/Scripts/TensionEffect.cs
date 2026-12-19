@@ -79,7 +79,7 @@ namespace ForestCamp
         void UpdatePostFx()
         {
             float pulse = 1f + Mathf.Sin(Time.time * Mathf.Lerp(4f, 16f, Tension)) * 0.08f * Tension;
-            if (vignette != null) vignette.intensity.value = Mathf.Lerp(0.32f, 0.6f, Tension) * pulse;
+            if (vignette != null) vignette.intensity.value = Mathf.Lerp(0.2f, 0.55f, Tension) * pulse;
             if (grain != null) grain.intensity.value = Mathf.Lerp(0.15f, 1f, Tension);
             if (aberration != null) aberration.intensity.value = Mathf.Lerp(0f, 0.8f, Tension);
         }
