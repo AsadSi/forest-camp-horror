@@ -313,55 +313,76 @@ namespace ForestCamp.EditorTools
             foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = true;
         }
 
-        /// <summary>Tower with a stair up to its platform. Returns the platform centre (top surface).</summary>
+        /// <summary>
+        /// The downloaded "Wooden Watchtower" (Assets/Art/Scenery/Watchtower.fbx): a lattice tower with a
+        /// cabin on top, reached by its ladder (LadderClimb). Returns the cabin floor centre.
+        /// Model measurements (its own units): cabin floor top ~163.5, cabin walls at +-18,
+        /// ladder rails at x 6..16 on the z = 4 plane, hatch around (12, 12).
+        /// </summary>
         static Vector3 BuildWatchtower(Transform parent)
         {
+            const float s = 0.075f; // ~15 m tower, cabin floor at ~12.3 m, cabin 2.7 m wide
             var root = Group(parent, "Watchtower");
             root.position = TowerPos;
-            const float top = 5f, size = 3.5f;
-            foreach (var x in new[] { -1f, 1f })
-            foreach (var z in new[] { -1f, 1f })
-                Box(root, "Leg", new Vector3(x * size / 2, top / 2, z * size / 2), new Vector3(0.3f, top, 0.3f), "Wood");
-            Box(root, "Platform", new Vector3(0, top - 0.1f, 0), new Vector3(size + 0.4f, 0.2f, size + 0.4f), "WoodDark");
-            // Railings on three sides; stair arrives on the -X side.
-            Box(root, "Rail N", new Vector3(0, top + 0.5f, size / 2 + 0.15f), new Vector3(size + 0.4f, 1f, 0.1f), "Wood");
-            Box(root, "Rail S", new Vector3(0, top + 0.5f, -size / 2 - 0.15f), new Vector3(size + 0.4f, 1f, 0.1f), "Wood");
-            Box(root, "Rail E", new Vector3(size / 2 + 0.15f, top + 0.5f, 0), new Vector3(0.1f, 1f, size + 0.4f), "Wood");
-            foreach (var x in new[] { -1f, 1f })
-            foreach (var z in new[] { -1f, 1f })
-                Box(root, "Roof Post", new Vector3(x * size / 2, top + 1.2f, z * size / 2), new Vector3(0.15f, 2.4f, 0.15f), "Wood");
-            Box(root, "Roof", new Vector3(0, top + 2.45f, 0), new Vector3(size + 1f, 0.15f, size + 1f), "Roof");
+            var visual = Instantiate("Assets/Art/Scenery/Watchtower.fbx", root);
+            visual.transform.localScale = Vector3.one * s;
+            SceneryMaterials(visual, "Watchtower", 0.5f);
+            foreach (var mf in visual.GetComponentsInChildren<MeshFilter>())
+                if (mf.sharedMesh != null) mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
 
-            // Straight stair along -X, rising toward the platform.
-            const float rise = 0.25f, run = 0.45f;
-            int steps = Mathf.CeilToInt(top / rise);
-            var stair = Group(root, "Stair");
-            for (int i = 0; i < steps; i++)
+            // The model's floor is open at the hatch and single-sided, so add a solid floor and walls.
+            float floorTop = 163.5f * s, half = 18f * s;
+            var floor = new GameObject("Cabin Floor").AddComponent<BoxCollider>();
+            floor.transform.SetParent(root, false);
+            floor.center = new Vector3(0, floorTop - 0.1f, 0);
+            floor.size = new Vector3(half * 2f, 0.2f, half * 2f);
+            InvisibleWall(root, TowerPos + new Vector3(half, floorTop + 1f, 0), new Vector3(0.1f, 2f, half * 2f));
+            InvisibleWall(root, TowerPos + new Vector3(-half, floorTop + 1f, 0), new Vector3(0.1f, 2f, half * 2f));
+            InvisibleWall(root, TowerPos + new Vector3(0, floorTop + 1f, half), new Vector3(half * 2f, 2f, 0.1f));
+            InvisibleWall(root, TowerPos + new Vector3(0, floorTop + 1f, -half), new Vector3(half * 2f, 2f, 0.1f));
+
+            Transform Point(string name, Vector3 local)
             {
-                float y = (i + 1) * rise;
-                float x = -size / 2 - 0.2f - (steps - i) * run + run / 2;
-                Box(stair, "Step", new Vector3(x, y / 2, 0), new Vector3(run, y, 2.4f), "Wood");
+                var t = new GameObject(name).transform;
+                t.SetParent(root, false);
+                t.localPosition = local;
+                return t;
             }
-            return TowerPos + new Vector3(0.6f, top, 0);
+            var ladder = root.gameObject.AddComponent<LadderClimb>();
+            SetRef(ladder, "bottom", Point("Ladder Bottom", new Vector3(11f * s, 0.05f, -6f * s)));
+            SetRef(ladder, "top", Point("Ladder Top Exit", new Vector3(-6f * s, floorTop + 0.05f, -6f * s)));
+            SetRef(ladder, "hatch", Point("Ladder Hatch", new Vector3(11f * s, floorTop + 0.05f, 9f * s)));
+
+            foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = true;
+            return TowerPos + new Vector3(-6f * s, floorTop, 6f * s);
         }
 
-        /// <summary>Dock out over the lake. Returns the far end's top surface.</summary>
+        /// <summary>
+        /// The downloaded "Simple Wooden Pier" over the lake, hut end out on the water.
+        /// An invisible deck collider (top at y = 0) is what you walk on. Returns the far end's deck surface.
+        /// </summary>
         static Vector3 BuildDock(Transform parent)
         {
+            const float s = 0.55f;               // model is 24 m long; this makes ~13 m
+            const float len = 13f, width = 2.6f;
             var root = Group(parent, "Lake Dock");
-            const float len = 13f, width = 2f;
             var start = DockPos + new Vector3(0, 0, 0.6f);
-            var center = start + new Vector3(0, -0.1f, -len / 2);
-            Box(root, "Deck", center, new Vector3(width, 0.2f, len), "Wood");
-            for (float z = 0; z < len; z += 3f)
-            foreach (var x in new[] { -width / 2, width / 2 })
-                Box(root, "Piling", start + new Vector3(x, -1f, -z - 0.5f), new Vector3(0.25f, 2.2f, 0.25f), "WoodDark");
-            // Invisible rails so you can't step off into the water.
-            // No rails: jumping off the dock into the lake is a way to escape.
-            // Rowboat tied at the end.
-            var boat = Box(root, "Rowboat", start + new Vector3(2.2f, -0.35f, -len + 1.5f), new Vector3(1.3f, 0.5f, 3.4f), "WoodDark");
-            boat.transform.rotation = Quaternion.Euler(0, 12f, 4f);
-            return start + new Vector3(0, 0, -len + 1.2f);
+
+            var deck = new GameObject("Deck Collider").AddComponent<BoxCollider>();
+            deck.transform.SetParent(root, false);
+            deck.transform.position = start + new Vector3(0, -0.1f, -len / 2);
+            deck.size = new Vector3(width, 0.2f, len);
+
+            // Model: deck top at 2.75 model units, hut at its +Z end -> turn it to point out into the lake (-Z).
+            var pivot = Group(root, "Pier Model");
+            pivot.position = start + new Vector3(0, -2.75f * s, -len / 2);
+            pivot.rotation = Quaternion.Euler(0, 180f, 0);
+            var visual = Instantiate("Assets/Art/Scenery/Dock.fbx", pivot);
+            visual.transform.localScale = Vector3.one * s;
+            SceneryMaterials(visual, "Dock", 0.5f);
+
+            foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = true;
+            return start + new Vector3(0, 0, -len + 1.6f);
         }
 
         static void BuildTrees(Transform parent)
