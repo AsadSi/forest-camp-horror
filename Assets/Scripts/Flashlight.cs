@@ -43,7 +43,7 @@ namespace ForestCamp
         void Update()
         {
             var gm = GameManager.Instance;
-            if (gm != null && gm.State != GameState.Playing) return;
+            if (gm != null && (gm.State != GameState.Playing || gm.IsPaused)) return;
 
             var kb = Keyboard.current;
             if (kb != null && kb.fKey.wasPressedThisFrame) SetOn(!IsOn && Battery > 0f);

@@ -20,6 +20,7 @@ namespace ForestCamp
         Image staminaFill;
         Image batteryFill;
         GameObject endPanel;
+        GameObject pausePanel;
         Text endTitle;
         Text endBody;
         float hintTimer;
@@ -43,10 +44,11 @@ namespace ForestCamp
             gm.KeyCollected += OnKeyCollected;
             gm.AllKeysCollected += OnAllKeys;
             gm.GameEnded += OnGameEnded;
+            gm.PauseChanged += OnPauseChanged;
             OnKeyCollected(gm.KeysCollected);
             monsters = FindObjectsByType<MonsterAI>();
             foreach (var m in monsters) m.Woke += OnMonsterWoke;
-            ShowHint("Find the 4 keys hidden around the camp.\nWASD move  ·  Shift sprint  ·  Ctrl crouch  ·  F flashlight", 7f);
+            ShowHint("Find the 4 keys hidden around the camp.\nWASD move  ·  Shift sprint  ·  Ctrl crouch  ·  F flashlight  ·  Esc pause", 7f);
         }
 
         void OnDestroy()
@@ -56,6 +58,7 @@ namespace ForestCamp
             gm.KeyCollected -= OnKeyCollected;
             gm.AllKeysCollected -= OnAllKeys;
             gm.GameEnded -= OnGameEnded;
+            gm.PauseChanged -= OnPauseChanged;
             if (monsters != null)
                 foreach (var m in monsters) if (m != null) m.Woke -= OnMonsterWoke;
         }
@@ -91,6 +94,8 @@ namespace ForestCamp
             if (count > 0 && count < GameManager.Instance.TotalKeys && wakeHintFrame != Time.frameCount)
                 ShowHint("You found a key. Something heard it.", 3f);
         }
+
+        void OnPauseChanged(bool paused) => pausePanel.SetActive(paused);
 
         void OnAllKeys() => ShowHint("All keys found. The gate is open. RUN.", 5f);
 
@@ -140,6 +145,7 @@ namespace ForestCamp
             Place(dot.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(4, 4));
 
             BuildEndPanel(root);
+            BuildPausePanel(root);
             EnsureEventSystem();
         }
 
@@ -163,8 +169,35 @@ namespace ForestCamp
             btn.onClick.AddListener(() => GameManager.Instance.Restart());
             MakeText(button.rectTransform, "Label", "Restart (R)", 34, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(320, 80));
+            MakeButton(rt, "Quit", new Vector2(0, -210), () => GameManager.Instance.Quit());
 
             endPanel.SetActive(false);
+        }
+
+        void BuildPausePanel(Transform root)
+        {
+            var bg = MakeImage(root, "Pause Panel", new Color(0, 0, 0, 0.75f));
+            var rt = bg.rectTransform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            pausePanel = bg.gameObject;
+
+            MakeText(rt, "Title", "PAUSED", 72, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0, 170), new Vector2(800, 100));
+            MakeButton(rt, "Resume (Esc)", new Vector2(0, 40), () => GameManager.Instance.SetPaused(false));
+            MakeButton(rt, "Restart", new Vector2(0, -60), () => GameManager.Instance.Restart());
+            MakeButton(rt, "Quit", new Vector2(0, -160), () => GameManager.Instance.Quit());
+            MakeText(rt, "Controls", "WASD move  ·  Shift sprint  ·  Ctrl crouch  ·  F flashlight  ·  Esc pause", 24,
+                TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0, -260), new Vector2(1400, 40));
+            pausePanel.SetActive(false);
+        }
+
+        void MakeButton(Transform parent, string label, Vector2 pos, UnityEngine.Events.UnityAction onClick)
+        {
+            var img = MakeImage(parent, label + " Button", new Color(0.18f, 0.18f, 0.18f, 1f));
+            Place(img.rectTransform, new Vector2(0.5f, 0.5f), pos, new Vector2(320, 76));
+            img.gameObject.AddComponent<Button>().onClick.AddListener(onClick);
+            MakeText(img.rectTransform, "Label", label, 32, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(320, 76));
         }
 
         Image MakeBar(Transform root, string name, string label, Vector2 pos)

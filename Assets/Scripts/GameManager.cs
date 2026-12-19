@@ -29,11 +29,15 @@ namespace ForestCamp
         public event Action<int> KeyCollected;   // new key count
         public event Action AllKeysCollected;
         public event Action<GameState> GameEnded;
+        public event Action<bool> PauseChanged;
+
+        public bool IsPaused { get; private set; }
 
         void Awake()
         {
             Instance = this;
             Time.timeScale = 1f;
+            AudioListener.pause = false;
         }
 
         void Start() => LockCursor(true);
@@ -54,10 +58,27 @@ namespace ForestCamp
                 return;
             }
 
-            if (kb.escapeKey.wasPressedThisFrame) LockCursor(false);
-            var mouse = Mouse.current;
-            if (mouse != null && mouse.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
-                LockCursor(true);
+            if (kb.escapeKey.wasPressedThisFrame) SetPaused(!IsPaused);
+        }
+
+        /// <summary>Esc menu: freezes time and sound, frees the cursor.</summary>
+        public void SetPaused(bool paused)
+        {
+            if (State != GameState.Playing || paused == IsPaused) return;
+            IsPaused = paused;
+            Time.timeScale = paused ? 0f : 1f;
+            AudioListener.pause = paused;
+            LockCursor(!paused);
+            PauseChanged?.Invoke(paused);
+        }
+
+        public void Quit()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         public void CollectKey()
@@ -80,6 +101,9 @@ namespace ForestCamp
         {
             if (State != GameState.Playing) return;
             State = result;
+            IsPaused = false;
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
             LockCursor(false);
             GameEnded?.Invoke(result);
         }

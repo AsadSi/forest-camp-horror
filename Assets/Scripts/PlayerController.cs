@@ -60,7 +60,7 @@ namespace ForestCamp
         void Update()
         {
             var gm = GameManager.Instance;
-            if (gm != null && gm.State != GameState.Playing)
+            if (gm != null && (gm.State != GameState.Playing || gm.IsPaused))
             {
                 IsSprinting = false;
                 IsMoving = false;
