@@ -8,6 +8,7 @@ using UnityEngine.AI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using Unity.Scripting.LifecycleManagement;
+using ForestCamp.Audio;
 
 namespace ForestCamp.EditorTools
 {
@@ -68,6 +69,7 @@ namespace ForestCamp.EditorTools
             BuildTrees(level);
 
             var gm = new GameObject("GameManager").AddComponent<GameManager>();
+            new GameObject("Ambient Audio").AddComponent<AmbientAudio>();
 
             BuildKey("Key - Cabin", keyCabin.position + keyCabin.forward * -1.5f + Vector3.up * 0.6f, "Cabin");
             BuildKey("Key - Dock", dockEnd + Vector3.up * 0.6f, "Dock");
@@ -474,6 +476,7 @@ namespace ForestCamp.EditorTools
 
             var player = go.AddComponent<PlayerController>();
             SetRef(player, "cameraPivot", pivot);
+            SetRef(go.AddComponent<PlayerAudio>(), "flashlight", flashlight);
 
             volume = BuildVolume();
             return player;
@@ -520,7 +523,9 @@ namespace ForestCamp.EditorTools
             public int WakeAtKeys;
             public float Height, Radius, EyeHeight;
             public float Patrol, Investigate, Chase;
-            public float SightRange = 22f, SprintHear = 14f, WalkHear = 4f;
+            public float SightRange = 22f, SprintHear = 14f, WalkHear = 4f, LoseSightGrace = 1.5f;
+            public CreatureAudio.Voice Voice;
+            public float StepStride = 1.1f;
             public bool Ambush, FreezesWhenLit, HideWhileDormant, Jerky, StumpPose;
             public MonsterAnimator.Gait Gait = MonsterAnimator.Gait.Biped;
             public float Stride = 28f, HeadTilt;
@@ -546,15 +551,16 @@ namespace ForestCamp.EditorTools
                 new CreatureSpec
                 {
                     Name = "The Counselor", Model = "Counselor", Spawn = MonsterSpawn, WakeAtKeys = 0,
-                    Height = 3.1f, Radius = 0.35f, EyeHeight = 2.85f, Patrol = 1.8f, Investigate = 3f, Chase = 4.4f,
+                    Height = 3.1f, Radius = 0.35f, EyeHeight = 2.85f, Patrol = 1.8f, Investigate = 3f, Chase = 4.2f,
+                    Voice = CreatureAudio.Voice.Counselor, StepStride = 1.4f,
                     HeadTilt = 24f, Route = camp,
                 },
                 new CreatureSpec
                 {
                     Name = "The Drowned", Model = "Drowned", Spawn = DrownedSpawn, WakeAtKeys = 1,
                     WakeMessage = "Something climbed out of the lake.",
-                    Height = 2.3f, Radius = 0.4f, EyeHeight = 2.05f, Patrol = 1.2f, Investigate = 2.4f, Chase = 3.8f,
-                    SprintHear = 22f, WalkHear = 7f, HideWhileDormant = true, Stride = 18f, HeadTilt = -8f,
+                    Height = 2.3f, Radius = 0.4f, EyeHeight = 2.05f, Patrol = 1.2f, Investigate = 2.2f, Chase = 3.2f,
+                    SprintHear = 16f, WalkHear = 5f, Voice = CreatureAudio.Voice.Drowned, StepStride = 0.9f, HideWhileDormant = true, Stride = 18f, HeadTilt = -8f,
                     TerritoryRadius = 26f,
                     Route = new[]
                     {
@@ -566,7 +572,8 @@ namespace ForestCamp.EditorTools
                 {
                     Name = "Rootback", Model = "Rootback", Spawn = RootbackSpawn, WakeAtKeys = 2,
                     WakeMessage = "One of the dead trees is not a tree.",
-                    Height = 1.9f, Radius = 0.45f, EyeHeight = 1.2f, Patrol = 2.2f, Investigate = 3.5f, Chase = 6.2f,
+                    Height = 1.9f, Radius = 0.45f, EyeHeight = 1.2f, Patrol = 2.2f, Investigate = 3.2f, Chase = 5.4f,
+                    LoseSightGrace = 0.8f, Voice = CreatureAudio.Voice.Rootback, StepStride = 0.8f,
                     SightRange = 16f, Ambush = true, StumpPose = true, Gait = MonsterAnimator.Gait.Quadruped, Stride = 38f,
                     Route = new[]
                     {
@@ -578,7 +585,8 @@ namespace ForestCamp.EditorTools
                 {
                     Name = "Antler Hollow", Model = "AntlerHollow", Spawn = AntlerSpawn, WakeAtKeys = 3,
                     WakeMessage = "Antlers in the fog. It can't move while your light is on it.",
-                    Height = 3.3f, Radius = 0.35f, EyeHeight = 2.65f, Patrol = 2.5f, Investigate = 4f, Chase = 5.6f,
+                    Height = 3.3f, Radius = 0.35f, EyeHeight = 2.65f, Patrol = 2.3f, Investigate = 3.6f, Chase = 4.8f,
+                    Voice = CreatureAudio.Voice.Antler, StepStride = 1.2f,
                     SightRange = 28f, FreezesWhenLit = true, HideWhileDormant = true, Jerky = true, Stride = 34f, HeadTilt = 10f,
                     Route = camp,
                 },
@@ -646,6 +654,7 @@ namespace ForestCamp.EditorTools
             so.FindProperty("sightRange").floatValue = c.SightRange;
             so.FindProperty("sprintHearRange").floatValue = c.SprintHear;
             so.FindProperty("walkHearRange").floatValue = c.WalkHear;
+            so.FindProperty("loseSightGrace").floatValue = c.LoseSightGrace;
             so.FindProperty("ambush").boolValue = c.Ambush;
             so.FindProperty("freezesWhenLit").boolValue = c.FreezesWhenLit;
             if (c.TerritoryRadius > 0f)
@@ -669,6 +678,12 @@ namespace ForestCamp.EditorTools
             aso.FindProperty("hideWhileDormant").boolValue = c.HideWhileDormant;
             aso.FindProperty("riseDepth").floatValue = c.Height + 0.2f;
             aso.ApplyModifiedPropertiesWithoutUndo();
+
+            var audio = go.AddComponent<CreatureAudio>();
+            var auso = new SerializedObject(audio);
+            auso.FindProperty("voice").enumValueIndex = (int)c.Voice;
+            auso.FindProperty("stride").floatValue = c.StepStride;
+            auso.ApplyModifiedPropertiesWithoutUndo();
             return ai;
         }
 

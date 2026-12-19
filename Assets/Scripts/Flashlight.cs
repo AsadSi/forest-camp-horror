@@ -1,5 +1,7 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using Random = UnityEngine.Random;
 
 namespace ForestCamp
 {
@@ -24,6 +26,8 @@ namespace ForestCamp
         public float Battery { get; private set; }
         public float Battery01 => Battery / maxBattery;
         public bool IsOn { get; private set; }
+        /// <summary>Raised when the light is switched on or off (or the battery dies).</summary>
+        public event Action<bool> Toggled;
         public float Range => beam.range;
         public float SpotAngle => beam.spotAngle;
 
@@ -70,8 +74,10 @@ namespace ForestCamp
 
         void SetOn(bool on)
         {
+            bool changed = on != IsOn;
             IsOn = on;
             beam.enabled = on;
+            if (changed) Toggled?.Invoke(on);
         }
 
         /// <summary>True when the beam is on and the point is inside the cone, within range and not blocked.</summary>

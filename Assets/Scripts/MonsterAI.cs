@@ -38,8 +38,8 @@ namespace ForestCamp
         [Header("Speed (m/s), + per key")]
         [SerializeField] float patrolSpeed = 1.8f;
         [SerializeField] float investigateSpeed = 3f;
-        [SerializeField] float chaseSpeed = 4.4f;
-        [SerializeField] float speedPerKey = 0.35f;
+        [SerializeField] float chaseSpeed = 4.2f;
+        [SerializeField] float speedPerKey = 0.15f;
 
         [Header("Senses, + per key")]
         [SerializeField] float sightRange = 22f;
@@ -47,14 +47,14 @@ namespace ForestCamp
         [SerializeField] float sprintHearRange = 14f;
         [SerializeField] float walkHearRange = 4f;
         [SerializeField] float flashlightNoticeRange = 18f;
-        [SerializeField] float sensesPerKey = 3f;
+        [SerializeField] float sensesPerKey = 1.5f;
 
         [Header("Behaviour")]
         [Tooltip("Seconds the chase continues after line of sight is lost.")]
-        [SerializeField] float loseSightGrace = 2.5f;
+        [SerializeField] float loseSightGrace = 1.5f;
         [SerializeField] float searchDuration = 12f;
         [SerializeField] float searchRadius = 8f;
-        [SerializeField] float catchDistance = 1.4f;
+        [SerializeField] float catchDistance = 1.25f;
 
         [Header("Ambush (Rootback)")]
         [SerializeField] bool ambush;
@@ -88,6 +88,8 @@ namespace ForestCamp
 
         /// <summary>Raised when a dormant creature wakes up (the HUD shows its message).</summary>
         public event Action<MonsterAI> Woke;
+        /// <summary>Raised on every state change (PlayerAudio plays a stinger when a chase starts).</summary>
+        public event Action<MonsterAI, MonsterState> StateChanged;
 
         int Keys => GameManager.Instance != null ? GameManager.Instance.KeysCollected : 0;
 
@@ -193,8 +195,10 @@ namespace ForestCamp
 
         void EnterState(MonsterState next)
         {
+            bool changed = next != State;
             State = next;
             stateTimer = 0f;
+            if (changed) StateChanged?.Invoke(this, next);
             if (!agent.isOnNavMesh) return;
             agent.isStopped = next == MonsterState.Dormant || next == MonsterState.Rooted;
             switch (next)

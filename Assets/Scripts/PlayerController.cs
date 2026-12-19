@@ -22,11 +22,11 @@ namespace ForestCamp
 
         [Header("Stamina")]
         [SerializeField] float maxStamina = 100f;
-        [SerializeField] float sprintDrain = 22f;
-        [SerializeField] float staminaRegen = 14f;
-        [SerializeField] float regenDelay = 1f;
+        [SerializeField] float sprintDrain = 14f;
+        [SerializeField] float staminaRegen = 20f;
+        [SerializeField] float regenDelay = 0.7f;
         [Tooltip("After running out, sprinting is blocked until stamina is back to this value.")]
-        [SerializeField] float recoverThreshold = 30f;
+        [SerializeField] float recoverThreshold = 25f;
 
         [Header("Crouch")]
         [SerializeField] float standHeight = 1.8f;
