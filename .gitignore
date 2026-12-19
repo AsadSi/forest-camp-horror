@@ -21,3 +21,6 @@
 
 # Screenshots captured while testing
 /[Cc]aptures/
+
+# Local secrets (Sketchfab API token)
+.env
