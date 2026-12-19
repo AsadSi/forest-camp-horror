@@ -23,6 +23,8 @@ namespace ForestCamp
         public int TotalKeys => totalKeys;
         public bool HasAllKeys => KeysCollected >= totalKeys;
         public GameState State { get; private set; } = GameState.Playing;
+        /// <summary>Name of the creature that caught the player, if any.</summary>
+        public string CaughtBy { get; private set; }
 
         public event Action<int> KeyCollected;   // new key count
         public event Action AllKeysCollected;
@@ -67,7 +69,12 @@ namespace ForestCamp
         }
 
         public void Win() => End(GameState.Won);
-        public void Lose() => End(GameState.Lost);
+        public void Lose(string caughtBy)
+        {
+            if (State != GameState.Playing) return;
+            CaughtBy = caughtBy;
+            End(GameState.Lost);
+        }
 
         void End(GameState result)
         {

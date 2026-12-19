@@ -1,19 +1,34 @@
+using System;
 using UnityEngine;
 using UnityEngine.AI;
+using Random = UnityEngine.Random;
 
 namespace ForestCamp
 {
-    public enum MonsterState { Patrol, Investigate, Chase, Search }
+    public enum MonsterState { Dormant, Patrol, Investigate, Chase, Search, Rooted }
 
     /// <summary>
-    /// The creature. It walks the NavMesh (it never teleports):
+    /// One of the camp's creatures. They all walk the NavMesh (none of them teleport):
     /// Patrol → hears something → Investigate → sees the player → Chase →
     /// loses sight → Search around the last known position → back to Patrol.
-    /// Every key the player collects makes it faster and sharper of hearing.
+    ///
+    /// Per-creature twists, switched on in the inspector:
+    /// - wakeAtKeys: sleeps until the player has collected that many keys.
+    /// - ambush (Rootback): stands still as a dead stump; lunges when you come close.
+    /// - freezesWhenLit (Antler Hollow): cannot move while the flashlight is on it.
+    /// - territory (The Drowned): never leaves the area around its home.
+    /// Every key the player collects makes all of them faster and sharper of hearing.
     /// </summary>
     [RequireComponent(typeof(NavMeshAgent))]
     public class MonsterAI : MonoBehaviour
     {
+        [Header("Identity")]
+        [SerializeField] string displayName = "The Counselor";
+        [Tooltip("Shown when it wakes up.")]
+        [SerializeField, TextArea] string wakeMessage = "";
+        [Tooltip("Sleeps until the player has this many keys. 0 = awake from the start.")]
+        [SerializeField] int wakeAtKeys;
+
         [Header("References")]
         [SerializeField] PlayerController player;
         [SerializeField] Flashlight flashlight;
@@ -41,6 +56,21 @@ namespace ForestCamp
         [SerializeField] float searchRadius = 8f;
         [SerializeField] float catchDistance = 1.4f;
 
+        [Header("Ambush (Rootback)")]
+        [SerializeField] bool ambush;
+        [Tooltip("Lunges when the player comes this close while it is rooted.")]
+        [SerializeField] float ambushTriggerRange = 9f;
+        [Tooltip("Seconds rooted in one place before it creeps somewhere else.")]
+        [SerializeField] float rootedRelocateTime = 40f;
+
+        [Header("Light-shy (Antler Hollow)")]
+        [SerializeField] bool freezesWhenLit;
+
+        [Header("Territory (The Drowned)")]
+        [SerializeField] Transform territoryCenter;
+        [Tooltip("0 = goes anywhere.")]
+        [SerializeField] float territoryRadius;
+
         NavMeshAgent agent;
         int patrolIndex;
         float stateTimer;
@@ -48,8 +78,16 @@ namespace ForestCamp
         Vector3 lastKnownPosition;
 
         public MonsterState State { get; private set; } = MonsterState.Patrol;
+        public string DisplayName => displayName;
+        public string WakeMessage => wakeMessage;
         public float DistanceToPlayer { get; private set; } = float.MaxValue;
         public bool CanSeePlayer { get; private set; }
+        public bool IsAwake => State != MonsterState.Dormant;
+        public bool IsFrozenByLight { get; private set; }
+        public float CurrentSpeed => agent == null ? 0f : agent.velocity.magnitude;
+
+        /// <summary>Raised when a dormant creature wakes up (the HUD shows its message).</summary>
+        public event Action<MonsterAI> Woke;
 
         int Keys => GameManager.Instance != null ? GameManager.Instance.KeysCollected : 0;
 
@@ -64,13 +102,34 @@ namespace ForestCamp
         void Start()
         {
             if (patrolPoints.Length > 0) patrolIndex = Random.Range(0, patrolPoints.Length);
-            EnterState(MonsterState.Patrol);
-            if (GameManager.Instance != null) GameManager.Instance.GameEnded += OnGameEnded;
+            var gm = GameManager.Instance;
+            if (gm != null)
+            {
+                gm.GameEnded += OnGameEnded;
+                gm.KeyCollected += OnKeyCollected;
+            }
+
+            if (wakeAtKeys > Keys) EnterState(MonsterState.Dormant);
+            else EnterState(ambush ? MonsterState.Rooted : MonsterState.Patrol);
         }
 
         void OnDestroy()
         {
-            if (GameManager.Instance != null) GameManager.Instance.GameEnded -= OnGameEnded;
+            var gm = GameManager.Instance;
+            if (gm == null) return;
+            gm.GameEnded -= OnGameEnded;
+            gm.KeyCollected -= OnKeyCollected;
+        }
+
+        void OnKeyCollected(int keys)
+        {
+            if (State == MonsterState.Dormant && keys >= wakeAtKeys) WakeUp();
+        }
+
+        void WakeUp()
+        {
+            EnterState(ambush ? MonsterState.Rooted : MonsterState.Patrol);
+            Woke?.Invoke(this);
         }
 
         void OnGameEnded(GameState _)
@@ -81,25 +140,38 @@ namespace ForestCamp
 
         void Update()
         {
-            if (player == null || !agent.isOnNavMesh) return;
+            if (player == null || !agent.isOnNavMesh || State == MonsterState.Dormant) return;
 
             Vector3 playerPos = player.transform.position;
             DistanceToPlayer = Vector3.Distance(Flat(transform.position), Flat(playerPos));
             CanSeePlayer = SeesPlayer();
 
+            // Antler Hollow: the beam pins it in place.
+            IsFrozenByLight = freezesWhenLit && flashlight != null &&
+                              flashlight.IsIlluminating(eyes.position, transform, flashlight.Range);
+            if (freezesWhenLit) agent.isStopped = IsFrozenByLight;
+            if (IsFrozenByLight) return;
+
             if (DistanceToPlayer <= catchDistance && Mathf.Abs(transform.position.y - playerPos.y) < 2.5f)
             {
-                GameManager.Instance?.Lose();
+                GameManager.Instance?.Lose(displayName);
                 return;
             }
 
-            if (CanSeePlayer)
+            bool inTerritory = territoryRadius <= 0f || territoryCenter == null ||
+                               Vector3.Distance(Flat(playerPos), Flat(territoryCenter.position)) <= territoryRadius;
+
+            if (State == MonsterState.Rooted)
+            {
+                TickRooted(playerPos);
+            }
+            else if (CanSeePlayer && inTerritory)
             {
                 lastSeenTime = Time.time;
                 lastKnownPosition = playerPos;
                 if (State != MonsterState.Chase) EnterState(MonsterState.Chase);
             }
-            else if (State != MonsterState.Chase && HearsPlayer())
+            else if (State != MonsterState.Chase && inTerritory && HearsPlayer())
             {
                 lastKnownPosition = playerPos;
                 if (State != MonsterState.Investigate) EnterState(MonsterState.Investigate);
@@ -112,7 +184,7 @@ namespace ForestCamp
             {
                 case MonsterState.Patrol: TickPatrol(); break;
                 case MonsterState.Investigate: TickInvestigate(); break;
-                case MonsterState.Chase: TickChase(playerPos); break;
+                case MonsterState.Chase: TickChase(playerPos, inTerritory); break;
                 case MonsterState.Search: TickSearch(); break;
             }
         }
@@ -122,6 +194,7 @@ namespace ForestCamp
             State = next;
             stateTimer = 0f;
             if (!agent.isOnNavMesh) return;
+            agent.isStopped = next == MonsterState.Dormant || next == MonsterState.Rooted;
             switch (next)
             {
                 case MonsterState.Patrol:
@@ -129,7 +202,11 @@ namespace ForestCamp
                     break;
                 case MonsterState.Investigate:
                 case MonsterState.Search:
-                    agent.SetDestination(lastKnownPosition);
+                    agent.SetDestination(ClampToTerritory(lastKnownPosition));
+                    break;
+                case MonsterState.Dormant:
+                case MonsterState.Rooted:
+                    agent.ResetPath();
                     break;
             }
         }
@@ -146,9 +223,28 @@ namespace ForestCamp
             };
         }
 
+        void TickRooted(Vector3 playerPos)
+        {
+            stateTimer += Time.deltaTime;
+            float trigger = ambushTriggerRange + sensesPerKey * Keys * 0.3f;
+            bool spotted = DistanceToPlayer <= trigger && CanSeePlayer;
+            if (spotted || (player.IsSprinting && DistanceToPlayer <= trigger * 1.5f))
+            {
+                lastSeenTime = Time.time;
+                lastKnownPosition = playerPos;
+                EnterState(MonsterState.Chase);
+            }
+            else if (stateTimer > rootedRelocateTime)
+            {
+                EnterState(MonsterState.Patrol); // creep to another spot, then root again
+            }
+        }
+
         void TickPatrol()
         {
-            if (!agent.pathPending && agent.remainingDistance < 1.5f) GoToNextPatrolPoint();
+            if (agent.pathPending || agent.remainingDistance > 1.5f) return;
+            if (ambush) EnterState(MonsterState.Rooted);
+            else GoToNextPatrolPoint();
         }
 
         void TickInvestigate()
@@ -156,13 +252,13 @@ namespace ForestCamp
             if (!agent.pathPending && agent.remainingDistance < 1.5f) EnterState(MonsterState.Search);
         }
 
-        void TickChase(Vector3 playerPos)
+        void TickChase(Vector3 playerPos, bool inTerritory)
         {
             // While it can see you (or only just lost you) it runs straight at you.
-            if (Time.time - lastSeenTime <= loseSightGrace)
+            if (inTerritory && Time.time - lastSeenTime <= loseSightGrace)
             {
                 if (Time.time - lastSeenTime < 0.5f) lastKnownPosition = playerPos;
-                agent.SetDestination(lastKnownPosition);
+                agent.SetDestination(ClampToTerritory(lastKnownPosition));
             }
             else
             {
@@ -175,7 +271,7 @@ namespace ForestCamp
             stateTimer += Time.deltaTime;
             if (stateTimer >= searchDuration)
             {
-                EnterState(MonsterState.Patrol);
+                EnterState(ambush ? MonsterState.Rooted : MonsterState.Patrol);
                 return;
             }
 
@@ -183,7 +279,7 @@ namespace ForestCamp
             {
                 // Sniff around random spots near where it last saw or heard you.
                 Vector3 random = lastKnownPosition + Random.insideUnitSphere * searchRadius;
-                if (NavMesh.SamplePosition(random, out NavMeshHit hit, searchRadius, NavMesh.AllAreas))
+                if (NavMesh.SamplePosition(ClampToTerritory(random), out NavMeshHit hit, searchRadius, NavMesh.AllAreas))
                     agent.SetDestination(hit.position);
             }
         }
@@ -191,9 +287,19 @@ namespace ForestCamp
         void GoToNextPatrolPoint()
         {
             if (patrolPoints == null || patrolPoints.Length == 0) return;
-            // Mostly walk the route, sometimes cut across the forest to a random point.
+            // Mostly walk the route, sometimes cut across to a random point.
             patrolIndex = Random.value < 0.3f ? Random.Range(0, patrolPoints.Length) : (patrolIndex + 1) % patrolPoints.Length;
             agent.SetDestination(patrolPoints[patrolIndex].position);
+        }
+
+        Vector3 ClampToTerritory(Vector3 p)
+        {
+            if (territoryRadius <= 0f || territoryCenter == null) return p;
+            Vector3 c = territoryCenter.position;
+            Vector3 offset = Flat(p) - Flat(c);
+            if (offset.magnitude <= territoryRadius) return p;
+            Vector3 clamped = c + offset.normalized * territoryRadius;
+            return NavMesh.SamplePosition(clamped, out NavMeshHit hit, 4f, NavMesh.AllAreas) ? hit.position : p;
         }
 
         bool SeesPlayer()
@@ -221,8 +327,9 @@ namespace ForestCamp
             float bonus = sensesPerKey * Keys;
             if (player.IsSprinting && DistanceToPlayer <= sprintHearRange + bonus) return true;
             if (player.IsMoving && !player.IsCrouching && DistanceToPlayer <= walkHearRange + bonus * 0.5f) return true;
-            // Shining the flashlight on it gets its attention.
-            return flashlight != null && flashlight.IsIlluminating(eyes.position, transform, flashlightNoticeRange + bonus);
+            // Shining the flashlight on it gets its attention (Antler Hollow just freezes instead).
+            return !freezesWhenLit && flashlight != null &&
+                   flashlight.IsIlluminating(eyes.position, transform, flashlightNoticeRange + bonus);
         }
 
         static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
@@ -233,6 +340,11 @@ namespace ForestCamp
             Gizmos.DrawWireSphere(transform.position, sightRange);
             Gizmos.color = Color.yellow;
             Gizmos.DrawWireSphere(transform.position, sprintHearRange);
+            if (territoryCenter != null && territoryRadius > 0f)
+            {
+                Gizmos.color = Color.cyan;
+                Gizmos.DrawWireSphere(territoryCenter.position, territoryRadius);
+            }
         }
     }
 }

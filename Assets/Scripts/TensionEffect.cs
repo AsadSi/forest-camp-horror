@@ -11,25 +11,25 @@ namespace ForestCamp
     /// </summary>
     public class TensionEffect : MonoBehaviour
     {
-        [SerializeField] MonsterAI monster;
         [SerializeField] Volume volume;
         [Tooltip("At this distance (or further) there is no tension.")]
         [SerializeField] float farDistance = 32f;
         [Tooltip("At this distance (or closer) tension is at its maximum.")]
         [SerializeField] float nearDistance = 4f;
 
+        MonsterAI[] monsters;
         AudioSource heartbeat;
         Vignette vignette;
         FilmGrain grain;
         ChromaticAberration aberration;
         float beatTimer;
 
-        /// <summary>0 = calm, 1 = it is right behind you.</summary>
+        /// <summary>0 = calm, 1 = something is right behind you.</summary>
         public float Tension { get; private set; }
 
         void Awake()
         {
-            if (monster == null) monster = FindAnyObjectByType<MonsterAI>();
+            monsters = FindObjectsByType<MonsterAI>();
 
             heartbeat = gameObject.AddComponent<AudioSource>();
             heartbeat.clip = CreateHeartbeatClip();
@@ -49,12 +49,15 @@ namespace ForestCamp
         void Update()
         {
             float target = 0f;
-            if (monster != null && monster.isActiveAndEnabled)
+            // The scariest creature counts: closest one, and any chase keeps it high.
+            foreach (var monster in monsters)
             {
-                target = Mathf.InverseLerp(farDistance, nearDistance, monster.DistanceToPlayer);
-                if (monster.State == MonsterState.Chase) target = Mathf.Max(target, 0.45f);
-                target = target * target * (3f - 2f * target); // smoothstep
+                if (monster == null || !monster.isActiveAndEnabled || !monster.IsAwake) continue;
+                float t = Mathf.InverseLerp(farDistance, nearDistance, monster.DistanceToPlayer);
+                if (monster.State == MonsterState.Chase) t = Mathf.Max(t, 0.45f);
+                target = Mathf.Max(target, t);
             }
+            target = target * target * (3f - 2f * target); // smoothstep
             Tension = Mathf.MoveTowards(Tension, target, Time.deltaTime * (target > Tension ? 1.5f : 0.4f));
 
             UpdateHeartbeat();

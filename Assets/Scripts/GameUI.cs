@@ -23,6 +23,7 @@ namespace ForestCamp
         Text endTitle;
         Text endBody;
         float hintTimer;
+        MonsterAI[] monsters;
 
         static readonly Color Pale = new Color(0.85f, 0.85f, 0.8f, 0.9f);
 
@@ -42,6 +43,8 @@ namespace ForestCamp
             gm.AllKeysCollected += OnAllKeys;
             gm.GameEnded += OnGameEnded;
             OnKeyCollected(gm.KeysCollected);
+            monsters = FindObjectsByType<MonsterAI>();
+            foreach (var m in monsters) m.Woke += OnMonsterWoke;
             ShowHint("Find the 4 keys hidden around the camp.\nWASD move  ·  Shift sprint  ·  Ctrl crouch  ·  F flashlight", 7f);
         }
 
@@ -52,6 +55,13 @@ namespace ForestCamp
             gm.KeyCollected -= OnKeyCollected;
             gm.AllKeysCollected -= OnAllKeys;
             gm.GameEnded -= OnGameEnded;
+            if (monsters != null)
+                foreach (var m in monsters) if (m != null) m.Woke -= OnMonsterWoke;
+        }
+
+        void OnMonsterWoke(MonsterAI monster)
+        {
+            if (!string.IsNullOrEmpty(monster.WakeMessage)) ShowHint(monster.WakeMessage, 6f);
         }
 
         void Update()
@@ -87,7 +97,9 @@ namespace ForestCamp
             bool won = state == GameState.Won;
             endTitle.text = won ? "YOU ESCAPED" : "IT CAUGHT YOU";
             endTitle.color = won ? new Color(0.75f, 0.9f, 0.75f) : new Color(0.8f, 0.1f, 0.1f);
-            endBody.text = won ? "You made it out of the camp alive." : "The forest keeps another camper.";
+            string by = GameManager.Instance.CaughtBy;
+            endBody.text = won ? "You made it out of the camp alive."
+                : string.IsNullOrEmpty(by) ? "The forest keeps another camper." : $"{by} took you. The forest keeps another camper.";
         }
 
         void ShowHint(string text, float seconds)

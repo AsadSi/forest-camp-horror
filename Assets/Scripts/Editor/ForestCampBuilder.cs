@@ -34,10 +34,12 @@ namespace ForestCamp.EditorTools
         static readonly Vector3 DockPos = new Vector3(35, 0, -15); // where the dock meets the shore
         static readonly Vector3 GatePos = new Vector3(0, 0, -Half);
         static readonly Vector3 PlayerSpawn = new Vector3(0, 0.1f, -48);
-        static readonly Vector3 MonsterSpawn = new Vector3(-10, 0, 42);
+        static readonly Vector3 MonsterSpawn = new Vector3(-10, 0, 42);      // The Counselor
+        static readonly Vector3 DrownedSpawn = new Vector3(29, 0, -10);     // north shore of the lake
+        static readonly Vector3 RootbackSpawn = new Vector3(-42, 0, 4);     // west woods, posing as a stump
+        static readonly Vector3 AntlerSpawn = new Vector3(42, 0, 46);       // north-east corner
 
         static Dictionary<string, Material> mats;
-        static Mesh coneMesh;
 
         [MenuItem("Stalker/Build Forest Camp Scene")]
         static void BuildFromMenu()
@@ -52,7 +54,6 @@ namespace ForestCamp.EditorTools
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             CreateMaterials();
-            coneMesh = CreateConeMesh();
 
             SetupLighting();
             var level = new GameObject("Level").transform;
@@ -74,10 +75,9 @@ namespace ForestCamp.EditorTools
             BuildKey("Key - Watchtower", towerTop + Vector3.up * 0.6f, "Watchtower");
 
             var player = BuildPlayer(out var flashlight, out var volume);
-            var monster = BuildMonster(player, flashlight);
+            BuildCreatures(player, flashlight);
 
             var tension = new GameObject("Tension").AddComponent<TensionEffect>();
-            SetRef(tension, "monster", monster);
             SetRef(tension, "volume", volume);
 
             var ui = new GameObject("UI").AddComponent<GameUI>();
@@ -96,10 +96,10 @@ namespace ForestCamp.EditorTools
 
         static void SetupLighting()
         {
-            var fogColor = new Color(0.12f, 0.14f, 0.17f); // light enough that trees and the monster silhouette against it
+            var fogColor = new Color(0.15f, 0.17f, 0.22f); // cold blue fog: everything dark reads as a silhouette against it
             RenderSettings.skybox = null;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.07f, 0.08f, 0.1f);
+            RenderSettings.ambientLight = new Color(0.08f, 0.09f, 0.12f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogDensity = 0.045f;
@@ -349,7 +349,7 @@ namespace ForestCamp.EditorTools
             var clear = new List<(Vector3 p, float r)>
             {
                 (CampfirePos, 9f), (KeyCabinPos, 7f), (BusPos, 8f), (TowerPos, 9f), (TowerPos + new Vector3(-8f, 0, 0), 4f), (GatePos, 9f),
-                (MonsterSpawn, 3f),
+                (MonsterSpawn, 3f), (DrownedSpawn, 3f), (RootbackSpawn, 3f), (AntlerSpawn, 3f),
                 (PlayerSpawn, 5f), (new Vector3(DockPos.x, 0, DockPos.z + 2f), 5f),
             };
             foreach (var c in OtherCabins) clear.Add((c, 6.5f));
@@ -372,31 +372,31 @@ namespace ForestCamp.EditorTools
                     if ((Flat(t.position) - p).sqrMagnitude < 2.6f * 2.6f) { blocked = true; break; }
                 if (blocked) continue;
 
-                float scale = 0.8f + (float)rng.NextDouble() * 0.6f;
-                BuildTree(root, p, scale, (float)rng.NextDouble() * 360f);
+                float scale = 0.85f + (float)rng.NextDouble() * 0.45f;
+                BuildTree(root, p, scale, (float)rng.NextDouble() * 360f, rng.Next(TreeModels.Length));
                 placed++;
             }
         }
 
-        static void BuildTree(Transform parent, Vector3 pos, float scale, float yaw)
+        static readonly string[] TreeModels = { "PineA", "PineB", "PineC", "PineA", "PineB", "DeadTree" };
+
+        static void BuildTree(Transform parent, Vector3 pos, float scale, float yaw, int variant)
         {
-            var tree = new GameObject("Pine") { isStatic = true }.transform;
-            tree.SetParent(parent, false);
-            tree.position = pos;
-            tree.rotation = Quaternion.Euler(0, yaw, 0);
-            float trunkH = 4f * scale;
-            Prim(PrimitiveType.Cylinder, tree, "Trunk", new Vector3(0, trunkH / 2, 0), new Vector3(0.35f * scale, trunkH / 2, 0.35f * scale), "Bark").isStatic = true;
-            for (int i = 0; i < 3; i++)
-            {
-                var cone = new GameObject("Foliage", typeof(MeshFilter), typeof(MeshRenderer));
-                cone.transform.SetParent(tree, false);
-                cone.transform.localPosition = new Vector3(0, (1.6f + i * 1.6f) * scale, 0);
-                float s = (3.2f - i * 0.8f) * scale;
-                cone.transform.localScale = new Vector3(s, 2.8f * scale, s);
-                cone.GetComponent<MeshFilter>().sharedMesh = coneMesh;
-                cone.GetComponent<MeshRenderer>().sharedMaterial = mats["Pine"];
-                cone.isStatic = true;
-            }
+            string model = TreeModels[variant % TreeModels.Length];
+            // Keep the FBX's own import rotation: place and turn a pivot above it instead.
+            var tree = new GameObject(model);
+            tree.transform.SetParent(parent, false);
+            Instantiate($"Assets/Art/Props/{model}.fbx", tree.transform);
+            tree.transform.position = pos;
+            tree.transform.rotation = Quaternion.Euler(0, yaw, 0);
+            tree.transform.localScale = Vector3.one * scale;
+            RemapMaterials(tree, "Tree_");
+            // Trunk collider only: branches are above head height.
+            var col = tree.AddComponent<CapsuleCollider>();
+            col.radius = 0.22f;
+            col.height = 5f;
+            col.center = new Vector3(0, 2.5f, 0);
+            foreach (var t in tree.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = true;
         }
 
         // ---------------- actors ----------------
@@ -496,7 +496,7 @@ namespace ForestCamp.EditorTools
             var aberration = profile.Add<ChromaticAberration>(true);
             aberration.intensity.Override(0f);
             var color = profile.Add<ColorAdjustments>(true);
-            color.saturation.Override(-35f);
+            color.saturation.Override(-45f);
             color.postExposure.Override(0.2f);
             var tone = profile.Add<Tonemapping>(true);
             tone.mode.Override(TonemappingMode.ACES);
@@ -512,34 +512,26 @@ namespace ForestCamp.EditorTools
             return volume;
         }
 
-        static MonsterAI BuildMonster(PlayerController player, Flashlight flashlight)
+        /// <summary>How each creature differs. Everything else lives in MonsterAI / MonsterAnimator defaults.</summary>
+        class CreatureSpec
         {
-            var go = new GameObject("Monster");
-            go.transform.position = MonsterSpawn;
+            public string Name, Model, WakeMessage;
+            public Vector3 Spawn;
+            public int WakeAtKeys;
+            public float Height, Radius, EyeHeight;
+            public float Patrol, Investigate, Chase;
+            public float SightRange = 22f, SprintHear = 14f, WalkHear = 4f;
+            public bool Ambush, FreezesWhenLit, HideWhileDormant, Jerky, StumpPose;
+            public MonsterAnimator.Gait Gait = MonsterAnimator.Gait.Biped;
+            public float Stride = 28f, HeadTilt;
+            public float TerritoryRadius;
+            public Vector3[] Route;
+        }
 
-            // Placeholder body: tall, thin, dark. The final creature is a design decision still to make.
-            var body = Prim(PrimitiveType.Capsule, go.transform, "Body (placeholder)", new Vector3(0, 1.6f, 0), new Vector3(0.7f, 1.6f, 0.7f), "Monster");
-            Object.DestroyImmediate(body.GetComponent<Collider>());
-            var col = go.AddComponent<CapsuleCollider>();
-            col.height = 3.2f;
-            col.radius = 0.4f;
-            col.center = new Vector3(0, 1.6f, 0);
-
-            var eyes = new GameObject("Eyes").transform;
-            eyes.SetParent(go.transform, false);
-            eyes.localPosition = new Vector3(0, 2.8f, 0.2f);
-
-            var agent = go.AddComponent<NavMeshAgent>();
-            agent.radius = 0.45f;
-            agent.height = 3.2f;
-            agent.acceleration = 14f;
-            agent.angularSpeed = 360f;
-            agent.stoppingDistance = 0.3f;
-            agent.autoBraking = false;
-
-            var points = new List<Transform>();
-            var root = new GameObject("Monster Patrol Points").transform;
-            Vector3[] spots =
+        static void BuildCreatures(PlayerController player, Flashlight flashlight)
+        {
+            // Wide route over the whole camp, shared by the creatures that roam everywhere.
+            Vector3[] camp =
             {
                 MonsterSpawn, TowerPos + new Vector3(-8, 0, -4), OtherCabins[1] + new Vector3(4, 0, -6),
                 new Vector3(20, 0, -10), DockPos + new Vector3(-6, 0, 6), new Vector3(10, 0, -32),
@@ -547,24 +539,157 @@ namespace ForestCamp.EditorTools
                 KeyCabinPos + new Vector3(6, 0, 4), CampfirePos + new Vector3(5, 0, -5), new Vector3(-40, 0, 20),
                 new Vector3(-30, 0, 44), new Vector3(42, 0, 10),
             };
-            for (int i = 0; i < spots.Length; i++)
+            Vector3 lakeCenter = new Vector3(Lake.center.x, 0, Lake.center.y);
+
+            var specs = new[]
             {
-                var p = new GameObject("Patrol " + i).transform;
-                p.SetParent(root, false);
-                p.position = spots[i];
+                new CreatureSpec
+                {
+                    Name = "The Counselor", Model = "Counselor", Spawn = MonsterSpawn, WakeAtKeys = 0,
+                    Height = 3.1f, Radius = 0.35f, EyeHeight = 2.85f, Patrol = 1.8f, Investigate = 3f, Chase = 4.4f,
+                    HeadTilt = 24f, Route = camp,
+                },
+                new CreatureSpec
+                {
+                    Name = "The Drowned", Model = "Drowned", Spawn = DrownedSpawn, WakeAtKeys = 1,
+                    WakeMessage = "Something climbed out of the lake.",
+                    Height = 2.3f, Radius = 0.4f, EyeHeight = 2.05f, Patrol = 1.2f, Investigate = 2.4f, Chase = 3.8f,
+                    SprintHear = 22f, WalkHear = 7f, HideWhileDormant = true, Stride = 18f, HeadTilt = -8f,
+                    TerritoryRadius = 26f,
+                    Route = new[]
+                    {
+                        new Vector3(20, 0, -10), new Vector3(20, 0, -38), new Vector3(35, 0, -41), new Vector3(50, 0, -38),
+                        new Vector3(50, 0, -12), new Vector3(35, 0, -9), lakeCenter + new Vector3(-14, 0, 8),
+                    },
+                },
+                new CreatureSpec
+                {
+                    Name = "Rootback", Model = "Rootback", Spawn = RootbackSpawn, WakeAtKeys = 2,
+                    WakeMessage = "One of the dead trees is not a tree.",
+                    Height = 1.9f, Radius = 0.45f, EyeHeight = 1.2f, Patrol = 2.2f, Investigate = 3.5f, Chase = 6.2f,
+                    SightRange = 16f, Ambush = true, StumpPose = true, Gait = MonsterAnimator.Gait.Quadruped, Stride = 38f,
+                    Route = new[]
+                    {
+                        RootbackSpawn, new Vector3(-30, 0, 30), new Vector3(-14, 0, 12), new Vector3(-40, 0, -20),
+                        new Vector3(-18, 0, -26), new Vector3(8, 0, 40), new Vector3(-48, 0, 40),
+                    },
+                },
+                new CreatureSpec
+                {
+                    Name = "Antler Hollow", Model = "AntlerHollow", Spawn = AntlerSpawn, WakeAtKeys = 3,
+                    WakeMessage = "Antlers in the fog. It can't move while your light is on it.",
+                    Height = 3.3f, Radius = 0.35f, EyeHeight = 2.65f, Patrol = 2.5f, Investigate = 4f, Chase = 5.6f,
+                    SightRange = 28f, FreezesWhenLit = true, HideWhileDormant = true, Jerky = true, Stride = 34f, HeadTilt = 10f,
+                    Route = camp,
+                },
+            };
+
+            var creatures = new GameObject("Creatures").transform;
+            var lake = new GameObject("Lake Center").transform;
+            lake.SetParent(creatures, false);
+            lake.position = lakeCenter;
+            foreach (var spec in specs) BuildCreature(spec, creatures, player, flashlight, lake);
+        }
+
+        static MonsterAI BuildCreature(CreatureSpec c, Transform parent, PlayerController player, Flashlight flashlight, Transform lake)
+        {
+            var go = new GameObject(c.Name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = c.Spawn;
+
+            // Blender model faces -Z after import; turn it to face the agent's +Z.
+            var model = new GameObject("Model");
+            model.transform.SetParent(go.transform, false);
+            model.transform.localRotation = Quaternion.Euler(0, 180f, 0);
+            Instantiate($"Assets/Art/Monsters/{c.Model}.fbx", model.transform);
+            RemapMaterials(model, "Creature_");
+
+            var col = go.AddComponent<CapsuleCollider>();
+            col.height = c.Height;
+            col.radius = c.Radius;
+            col.center = new Vector3(0, c.Height / 2, 0);
+
+            var eyes = new GameObject("Eyes").transform;
+            eyes.SetParent(go.transform, false);
+            eyes.localPosition = new Vector3(0, c.EyeHeight, 0.2f);
+
+            var agent = go.AddComponent<NavMeshAgent>();
+            agent.radius = 0.45f;
+            agent.height = c.Height;
+            agent.acceleration = 14f;
+            agent.angularSpeed = 360f;
+            agent.stoppingDistance = 0.3f;
+            agent.autoBraking = false;
+
+            var route = new GameObject(c.Name + " Route").transform;
+            route.SetParent(parent, false);
+            var points = new List<Transform>();
+            for (int i = 0; i < c.Route.Length; i++)
+            {
+                var p = new GameObject("Point " + i).transform;
+                p.SetParent(route, false);
+                p.position = c.Route[i];
                 points.Add(p);
             }
 
             var ai = go.AddComponent<MonsterAI>();
-            SetRef(ai, "player", player);
-            SetRef(ai, "flashlight", flashlight);
-            SetRef(ai, "eyes", eyes);
             var so = new SerializedObject(ai);
+            so.FindProperty("displayName").stringValue = c.Name;
+            so.FindProperty("wakeMessage").stringValue = c.WakeMessage ?? "";
+            so.FindProperty("wakeAtKeys").intValue = c.WakeAtKeys;
+            so.FindProperty("player").objectReferenceValue = player;
+            so.FindProperty("flashlight").objectReferenceValue = flashlight;
+            so.FindProperty("eyes").objectReferenceValue = eyes;
+            so.FindProperty("patrolSpeed").floatValue = c.Patrol;
+            so.FindProperty("investigateSpeed").floatValue = c.Investigate;
+            so.FindProperty("chaseSpeed").floatValue = c.Chase;
+            so.FindProperty("sightRange").floatValue = c.SightRange;
+            so.FindProperty("sprintHearRange").floatValue = c.SprintHear;
+            so.FindProperty("walkHearRange").floatValue = c.WalkHear;
+            so.FindProperty("ambush").boolValue = c.Ambush;
+            so.FindProperty("freezesWhenLit").boolValue = c.FreezesWhenLit;
+            if (c.TerritoryRadius > 0f)
+            {
+                so.FindProperty("territoryCenter").objectReferenceValue = lake;
+                so.FindProperty("territoryRadius").floatValue = c.TerritoryRadius;
+            }
             var arr = so.FindProperty("patrolPoints");
             arr.arraySize = points.Count;
             for (int i = 0; i < points.Count; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = points[i];
             so.ApplyModifiedPropertiesWithoutUndo();
+
+            var anim = go.AddComponent<MonsterAnimator>();
+            var aso = new SerializedObject(anim);
+            aso.FindProperty("model").objectReferenceValue = model.transform;
+            aso.FindProperty("gait").enumValueIndex = (int)c.Gait;
+            aso.FindProperty("strideAngle").floatValue = c.Stride;
+            aso.FindProperty("headTilt").floatValue = c.HeadTilt;
+            aso.FindProperty("jerky").boolValue = c.Jerky;
+            aso.FindProperty("stumpPose").boolValue = c.StumpPose;
+            aso.FindProperty("hideWhileDormant").boolValue = c.HideWhileDormant;
+            aso.FindProperty("riseDepth").floatValue = c.Height + 0.2f;
+            aso.ApplyModifiedPropertiesWithoutUndo();
             return ai;
+        }
+
+        static GameObject Instantiate(string assetPath, Transform parent)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (asset == null) throw new System.IO.FileNotFoundException("Run the Blender scripts in Tools/Blender first", assetPath);
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(asset, parent);
+            return go;
+        }
+
+        /// <summary>Swap the FBX's imported materials for our URP materials with the same name (prefix + name).</summary>
+        static void RemapMaterials(GameObject root, string prefix)
+        {
+            foreach (var r in root.GetComponentsInChildren<Renderer>())
+            {
+                var list = r.sharedMaterials;
+                for (int i = 0; i < list.Length; i++)
+                    if (list[i] != null && mats.TryGetValue(prefix + list[i].name, out var m)) list[i] = m;
+                r.sharedMaterials = list;
+            }
         }
 
         // ---------------- navmesh ----------------
@@ -607,61 +732,35 @@ namespace ForestCamp.EditorTools
                 EditorUtility.SetDirty(mat);
                 mats[name] = mat;
             }
-            M("Ground", new Color(0.13f, 0.14f, 0.1f));
-            M("Mud", new Color(0.05f, 0.05f, 0.04f));
-            M("Water", new Color(0.02f, 0.04f, 0.06f), 0.95f);
-            M("Bark", new Color(0.16f, 0.11f, 0.08f));
-            M("Pine", new Color(0.07f, 0.13f, 0.08f));
-            M("Wood", new Color(0.32f, 0.24f, 0.17f));
-            M("WoodDark", new Color(0.2f, 0.15f, 0.11f));
-            M("Roof", new Color(0.15f, 0.14f, 0.14f));
-            M("Stone", new Color(0.3f, 0.3f, 0.3f));
-            M("Ash", new Color(0.08f, 0.07f, 0.07f), 0f, new Color(0.25f, 0.06f, 0.01f));
-            M("Metal", new Color(0.1f, 0.1f, 0.11f), 0.3f);
-            M("BusPaint", new Color(0.45f, 0.36f, 0.12f), 0.3f);
-            M("Glass", new Color(0.05f, 0.06f, 0.07f), 0.9f);
-            M("Rubber", new Color(0.04f, 0.04f, 0.04f));
+            // Silhouette palette: near-black shapes against a cold blue fog, few accents.
+            M("Ground", new Color(0.07f, 0.08f, 0.09f));
+            M("Mud", new Color(0.03f, 0.03f, 0.03f));
+            M("Water", new Color(0.04f, 0.05f, 0.07f), 0.95f);
+            M("Bark", new Color(0.05f, 0.04f, 0.03f));
+            M("Wood", new Color(0.13f, 0.11f, 0.09f));
+            M("WoodDark", new Color(0.07f, 0.06f, 0.05f));
+            M("Roof", new Color(0.05f, 0.05f, 0.055f));
+            M("Stone", new Color(0.16f, 0.16f, 0.17f));
+            M("Ash", new Color(0.05f, 0.04f, 0.04f), 0f, new Color(0.3f, 0.07f, 0.01f));
+            M("Metal", new Color(0.08f, 0.08f, 0.09f), 0.3f);
+            M("BusPaint", new Color(0.2f, 0.16f, 0.07f), 0.2f);
+            M("Glass", new Color(0.03f, 0.035f, 0.04f), 0.9f);
+            M("Rubber", new Color(0.02f, 0.02f, 0.02f));
             M("Brass", new Color(0.85f, 0.65f, 0.25f), 0.8f, new Color(0.3f, 0.22f, 0.06f));
-            M("Monster", new Color(0.035f, 0.033f, 0.04f), 0.05f);
+            // Trees (names match the Blender materials in Tools/Blender/build_props.py).
+            M("Tree_Needles", new Color(0.025f, 0.035f, 0.03f));
+            M("Tree_Bark", new Color(0.05f, 0.04f, 0.03f));
+            M("Tree_DeadWood", new Color(0.09f, 0.085f, 0.08f));
+            // Creatures (names match Tools/Blender/build_monsters.py).
+            M("Creature_Silhouette", new Color(0.02f, 0.02f, 0.025f), 0.05f);
+            M("Creature_Rag", new Color(0.05f, 0.04f, 0.035f));
+            M("Creature_Mask", new Color(0.4f, 0.38f, 0.34f), 0.3f);
+            M("Creature_Bone", new Color(0.7f, 0.66f, 0.58f), 0.2f);
+            M("Creature_Pale", new Color(0.2f, 0.24f, 0.22f), 0.45f);
+            M("Creature_Hair", new Color(0.01f, 0.01f, 0.012f), 0.7f);
+            M("Creature_Bark", new Color(0.05f, 0.04f, 0.03f));
+            M("Creature_Eye", new Color(1f, 0.5f, 0.15f), 0f, new Color(2.5f, 1.1f, 0.25f));
             M("Invisible", Color.clear);
-        }
-
-        static Mesh CreateConeMesh()
-        {
-            string path = GeneratedDir + "/PineCone.asset";
-            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
-            if (existing != null) return existing;
-
-            const int seg = 10;
-            var verts = new List<Vector3>();
-            var tris = new List<int>();
-            // Side faces: unit cone, base radius 0.5 at y=0, tip at y=1. Separate verts per face = faceted low-poly look.
-            for (int i = 0; i < seg; i++)
-            {
-                float a0 = i * Mathf.PI * 2 / seg, a1 = (i + 1) * Mathf.PI * 2 / seg;
-                int b = verts.Count;
-                verts.Add(new Vector3(Mathf.Cos(a0) * 0.5f, 0, Mathf.Sin(a0) * 0.5f));
-                verts.Add(new Vector3(0, 1, 0));
-                verts.Add(new Vector3(Mathf.Cos(a1) * 0.5f, 0, Mathf.Sin(a1) * 0.5f));
-                tris.AddRange(new[] { b, b + 1, b + 2 });
-            }
-            int c = verts.Count;
-            verts.Add(Vector3.zero);
-            for (int i = 0; i < seg; i++)
-            {
-                float a0 = i * Mathf.PI * 2 / seg, a1 = (i + 1) * Mathf.PI * 2 / seg;
-                int b = verts.Count;
-                verts.Add(new Vector3(Mathf.Cos(a0) * 0.5f, 0, Mathf.Sin(a0) * 0.5f));
-                verts.Add(new Vector3(Mathf.Cos(a1) * 0.5f, 0, Mathf.Sin(a1) * 0.5f));
-                tris.AddRange(new[] { c, b, b + 1 });
-            }
-            var mesh = new Mesh { name = "PineCone" };
-            mesh.SetVertices(verts);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            AssetDatabase.CreateAsset(mesh, path);
-            return mesh;
         }
 
         static Transform Group(Transform parent, string name)
