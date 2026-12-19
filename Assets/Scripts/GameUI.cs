@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -21,6 +22,7 @@ namespace ForestCamp
         Image batteryFill;
         GameObject endPanel;
         GameObject pausePanel;
+        GameObject titlePanel;
         Text endTitle;
         Text endBody;
         float hintTimer;
@@ -45,9 +47,17 @@ namespace ForestCamp
             gm.AllKeysCollected += OnAllKeys;
             gm.GameEnded += OnGameEnded;
             gm.PauseChanged += OnPauseChanged;
+            gm.TitleClosed += OnTitleClosed;
             OnKeyCollected(gm.KeysCollected);
             monsters = FindObjectsByType<MonsterAI>();
             foreach (var m in monsters) m.Woke += OnMonsterWoke;
+            titlePanel.SetActive(gm.ShowingTitle);
+            if (!gm.ShowingTitle) OnTitleClosed();
+        }
+
+        void OnTitleClosed()
+        {
+            titlePanel.SetActive(false);
             ShowHint("Find the 4 keys hidden around the camp.\nWASD move  ·  Shift sprint  ·  Ctrl crouch  ·  F flashlight  ·  Esc pause", 7f);
         }
 
@@ -59,6 +69,7 @@ namespace ForestCamp
             gm.AllKeysCollected -= OnAllKeys;
             gm.GameEnded -= OnGameEnded;
             gm.PauseChanged -= OnPauseChanged;
+            gm.TitleClosed -= OnTitleClosed;
             if (monsters != null)
                 foreach (var m in monsters) if (m != null) m.Woke -= OnMonsterWoke;
         }
@@ -99,10 +110,14 @@ namespace ForestCamp
 
         void OnAllKeys() => ShowHint("All keys found. The gate is open. RUN.", 5f);
 
-        void OnGameEnded(GameState state)
+        void OnGameEnded(GameState state) => StartCoroutine(ShowEndScreen(state));
+
+        IEnumerator ShowEndScreen(GameState state)
         {
-            endPanel.SetActive(true);
             hintText.text = "";
+            // Give the death camera a moment before the screen goes dark.
+            if (state == GameState.Lost) yield return new WaitForSecondsRealtime(1.4f);
+            endPanel.SetActive(true);
             bool won = state == GameState.Won;
             endTitle.text = won ? "YOU ESCAPED" : "IT CAUGHT YOU";
             endTitle.color = won ? new Color(0.75f, 0.9f, 0.75f) : new Color(0.8f, 0.1f, 0.1f);
@@ -111,7 +126,7 @@ namespace ForestCamp
                 : string.IsNullOrEmpty(by) ? "The forest keeps another camper." : $"{by} took you. The forest keeps another camper.";
         }
 
-        void ShowHint(string text, float seconds)
+        public void ShowHint(string text, float seconds)
         {
             hintText.text = text;
             hintTimer = seconds;
@@ -146,6 +161,7 @@ namespace ForestCamp
 
             BuildEndPanel(root);
             BuildPausePanel(root);
+            BuildTitlePanel(root);
             EnsureEventSystem();
         }
 
@@ -187,9 +203,58 @@ namespace ForestCamp
             MakeButton(rt, "Resume (Esc)", new Vector2(0, 40), () => GameManager.Instance.SetPaused(false));
             MakeButton(rt, "Restart", new Vector2(0, -60), () => GameManager.Instance.Restart());
             MakeButton(rt, "Quit", new Vector2(0, -160), () => GameManager.Instance.Quit());
+            MakeSlider(rt, new Vector2(0, -330));
             MakeText(rt, "Controls", "WASD move  ·  Shift sprint  ·  Ctrl crouch  ·  F flashlight  ·  Esc pause", 24,
                 TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0, -260), new Vector2(1400, 40));
             pausePanel.SetActive(false);
+        }
+
+        void BuildTitlePanel(Transform root)
+        {
+            var bg = MakeImage(root, "Title Panel", new Color(0.02f, 0.025f, 0.035f, 0.82f));
+            var rt = bg.rectTransform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            titlePanel = bg.gameObject;
+
+            var title = MakeText(rt, "Title", "FOREST CAMP", 110, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0, 250), new Vector2(1600, 150));
+            title.color = new Color(0.8f, 0.82f, 0.85f);
+            MakeText(rt, "Story", "The camp closed years ago. Something stayed.\nFind the 4 keys and get out through the gate.", 30,
+                TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0, 120), new Vector2(1600, 90));
+            MakeButton(rt, "Start (Enter)", new Vector2(0, -10), () => GameManager.Instance.StartGame());
+            MakeButton(rt, "Quit", new Vector2(0, -110), () => GameManager.Instance.Quit());
+            MakeSlider(rt, new Vector2(0, -230));
+            MakeText(rt, "Controls", "WASD move  ·  Shift sprint  ·  Ctrl crouch  ·  F flashlight  ·  Esc pause", 24,
+                TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0, -320), new Vector2(1400, 40));
+            MakeText(rt, "Tip", "Crouch to move quietly. Your light gets attention.", 22,
+                TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0, -365), new Vector2(1400, 40)).color = new Color(0.6f, 0.6f, 0.58f);
+            titlePanel.SetActive(false);
+        }
+
+        /// <summary>Mouse sensitivity slider (0.2x to 3x), saved in PlayerPrefs by PlayerController.</summary>
+        void MakeSlider(Transform parent, Vector2 pos)
+        {
+            MakeText(parent, "Sensitivity Label", "Mouse sensitivity", 24, TextAnchor.MiddleRight,
+                new Vector2(0.5f, 0.5f), pos + new Vector2(-260, 0), new Vector2(300, 40));
+            var bg = MakeImage(parent, "Sensitivity Slider", new Color(1, 1, 1, 0.15f));
+            Place(bg.rectTransform, new Vector2(0.5f, 0.5f), pos + new Vector2(60, 0), new Vector2(320, 10));
+            var handle = MakeImage(bg.rectTransform, "Handle", Pale);
+            handle.rectTransform.sizeDelta = new Vector2(22, 34);
+            var slider = bg.gameObject.AddComponent<Slider>();
+            slider.handleRect = handle.rectTransform;
+            slider.targetGraphic = handle;
+            slider.minValue = 0.2f;
+            slider.maxValue = 3f;
+            var value = MakeText(parent, "Sensitivity Value", "", 24, TextAnchor.MiddleLeft,
+                new Vector2(0.5f, 0.5f), pos + new Vector2(300, 0), new Vector2(120, 40));
+            slider.value = player != null ? player.SensitivityScale : 1f;
+            value.text = slider.value.ToString("0.0") + "x";
+            slider.onValueChanged.AddListener(v =>
+            {
+                if (player != null) player.SensitivityScale = v;
+                value.text = v.ToString("0.0") + "x";
+            });
         }
 
         void MakeButton(Transform parent, string label, Vector2 pos, UnityEngine.Events.UnityAction onClick)

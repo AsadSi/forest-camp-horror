@@ -80,6 +80,14 @@ namespace ForestCamp
             if (changed) Toggled?.Invoke(on);
         }
 
+        /// <summary>Adds battery charge in percent (battery pickups). Returns false if already full.</summary>
+        public bool AddBattery(float percent)
+        {
+            if (Battery >= maxBattery - 0.5f) return false;
+            Battery = Mathf.Min(maxBattery, Battery + percent);
+            return true;
+        }
+
         /// <summary>True when the beam is on and the point is inside the cone, within range and not blocked.</summary>
         public bool IsIlluminating(Vector3 point, Transform target, float maxDistance)
         {

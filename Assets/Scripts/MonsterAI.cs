@@ -189,7 +189,7 @@ namespace ForestCamp
 
             if (DistanceToPlayer <= catchDistance && Mathf.Abs(transform.position.y - playerPos.y) < 2.5f)
             {
-                GameManager.Instance?.Lose(displayName);
+                GameManager.Instance?.Lose(displayName, transform);
                 return;
             }
 

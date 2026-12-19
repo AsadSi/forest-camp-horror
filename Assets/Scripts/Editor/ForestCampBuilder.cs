@@ -62,7 +62,12 @@ namespace ForestCamp.EditorTools
             BuildFence(level, out var gate);
             BuildCampfire(level);
             var keyCabin = BuildCabin(level, KeyCabinPos, 20f);
-            for (int i = 0; i < OtherCabins.Length; i++) BuildCabin(level, OtherCabins[i], OtherCabinYaws[i]);
+            var batterySpots = new List<Vector3> { CampfirePos + new Vector3(3.2f, 0.75f, 1.4f) };
+            for (int i = 0; i < OtherCabins.Length; i++)
+            {
+                var cabin = BuildCabin(level, OtherCabins[i], OtherCabinYaws[i]);
+                batterySpots.Add(cabin.TransformPoint(new Vector3(1.2f, 0.95f, -1.6f))); // on the table
+            }
             BuildBus(level);
             var towerTop = BuildWatchtower(level);
             var dockEnd = BuildDock(level);
@@ -76,7 +81,10 @@ namespace ForestCamp.EditorTools
             BuildKey("Key - Bus", BusPos + Quaternion.Euler(0, 25f, 0) * new Vector3(2.6f, 0.6f, 1.5f), "Bus");
             BuildKey("Key - Watchtower", towerTop + Vector3.up * 0.6f, "Watchtower");
 
+            foreach (var spot in batterySpots) BuildBattery(spot);
+
             var player = BuildPlayer(out var flashlight, out var volume);
+            BuildAtmosphere(player.transform);
             BuildCreatures(player, flashlight);
 
             var tension = new GameObject("Tension").AddComponent<TensionEffect>();
@@ -432,6 +440,131 @@ namespace ForestCamp.EditorTools
             glint.intensity = 6f; // candela
         }
 
+        static void BuildBattery(Vector3 pos)
+        {
+            var go = new GameObject("Battery");
+            go.transform.position = pos;
+            var cell = Prim(PrimitiveType.Cylinder, go.transform, "Cell", Vector3.zero, new Vector3(0.09f, 0.07f, 0.09f), "Battery");
+            Object.DestroyImmediate(cell.GetComponent<Collider>());
+            var cap = Prim(PrimitiveType.Cylinder, go.transform, "Cap", new Vector3(0, 0.08f, 0), new Vector3(0.04f, 0.015f, 0.04f), "Metal");
+            Object.DestroyImmediate(cap.GetComponent<Collider>());
+            var col = go.AddComponent<SphereCollider>();
+            col.radius = 0.8f;
+            col.isTrigger = true;
+            go.AddComponent<BatteryPickup>();
+            var glint = new GameObject("Glint").AddComponent<Light>();
+            glint.transform.SetParent(go.transform, false);
+            glint.transform.localPosition = Vector3.up * 0.2f;
+            glint.type = LightType.Point;
+            glint.color = new Color(0.5f, 1f, 0.7f);
+            glint.range = 2f;
+            glint.intensity = 4f; // candela
+        }
+
+        /// <summary>Low drifting mist that follows the player, and fireflies over the lake.</summary>
+        static void BuildAtmosphere(Transform player)
+        {
+            var soft = SoftParticleTexture();
+
+            var mist = new GameObject("Ground Mist").AddComponent<ParticleSystem>();
+            mist.transform.SetParent(player, false);
+            mist.transform.localPosition = new Vector3(0, 0.3f, 0);
+            var main = mist.main;
+            main.loop = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(10f, 16f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.25f);
+            main.startSize = new ParticleSystem.MinMaxCurve(5f, 9f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.startColor = new Color(0.55f, 0.62f, 0.75f, 0.09f);
+            main.maxParticles = 120;
+            main.prewarm = true;
+            var emission = mist.emission;
+            emission.rateOverTime = 8f;
+            var shape = mist.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(44f, 0.6f, 44f);
+            var fade = mist.colorOverLifetime;
+            fade.enabled = true;
+            fade.color = FadeInOut();
+            var mistRenderer = mist.GetComponent<ParticleSystemRenderer>();
+            mistRenderer.sharedMaterial = ParticleMaterial("Mist", soft, false);
+            mistRenderer.renderMode = ParticleSystemRenderMode.HorizontalBillboard;
+
+            var flies = new GameObject("Fireflies").AddComponent<ParticleSystem>();
+            flies.transform.position = new Vector3(Lake.center.x, 1.2f, Lake.center.y);
+            var fm = flies.main;
+            fm.loop = true;
+            fm.prewarm = true;
+            fm.startLifetime = new ParticleSystem.MinMaxCurve(4f, 8f);
+            fm.startSpeed = 0.1f;
+            fm.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.09f);
+            fm.startColor = new Color(0.85f, 1f, 0.45f, 1f);
+            fm.maxParticles = 80;
+            var fe = flies.emission;
+            fe.rateOverTime = 12f;
+            var fs = flies.shape;
+            fs.shapeType = ParticleSystemShapeType.Box;
+            fs.scale = new Vector3(Lake.width + 8f, 2.5f, Lake.height + 8f);
+            var noise = flies.noise;
+            noise.enabled = true;
+            noise.strength = 0.6f;
+            noise.frequency = 0.4f;
+            var blink = flies.colorOverLifetime;
+            blink.enabled = true;
+            blink.color = FadeInOut();
+            flies.GetComponent<ParticleSystemRenderer>().sharedMaterial = ParticleMaterial("Firefly", soft, true);
+        }
+
+        static ParticleSystem.MinMaxGradient FadeInOut()
+        {
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.3f), new GradientAlphaKey(1f, 0.7f), new GradientAlphaKey(0f, 1f) });
+            return new ParticleSystem.MinMaxGradient(g);
+        }
+
+        /// <summary>Round soft blob used by mist and fireflies.</summary>
+        static Texture2D SoftParticleTexture()
+        {
+            string path = GeneratedDir + "/T_SoftParticle.asset";
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if (tex != null) return tex;
+            const int n = 64;
+            tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "SoftParticle" };
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x, y), new Vector2(n / 2f, n / 2f)) / (n / 2f);
+                float a = Mathf.Clamp01(1f - d);
+                tex.SetPixel(x, y, new Color(1, 1, 1, a * a));
+            }
+            tex.Apply();
+            AssetDatabase.CreateAsset(tex, path);
+            return tex;
+        }
+
+        static Material ParticleMaterial(string name, Texture2D tex, bool additive)
+        {
+            string path = $"{GeneratedDir}/M_Particle_{name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.SetTexture("_BaseMap", tex);
+            mat.SetFloat("_Surface", 1f);                       // transparent
+            mat.SetFloat("_Blend", additive ? 2f : 0f);         // additive or alpha
+            mat.SetFloat("_ZWrite", 0f);
+            mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            mat.SetFloat("_DstBlend", (float)(additive ? UnityEngine.Rendering.BlendMode.One : UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
         static PlayerController BuildPlayer(out Flashlight flashlight, out Volume volume)
         {
             var go = new GameObject("Player");
@@ -477,6 +610,7 @@ namespace ForestCamp.EditorTools
             var player = go.AddComponent<PlayerController>();
             SetRef(player, "cameraPivot", pivot);
             SetRef(go.AddComponent<PlayerAudio>(), "flashlight", flashlight);
+            SetRef(go.AddComponent<DeathCamera>(), "cameraTransform", camGo.transform);
 
             volume = BuildVolume();
             return player;
@@ -778,6 +912,7 @@ namespace ForestCamp.EditorTools
             M("Glass", new Color(0.03f, 0.035f, 0.04f), 0.9f);
             M("Rubber", new Color(0.02f, 0.02f, 0.02f));
             M("Brass", new Color(0.85f, 0.65f, 0.25f), 0.8f, new Color(0.3f, 0.22f, 0.06f));
+            M("Battery", new Color(0.15f, 0.4f, 0.25f), 0.5f, new Color(0.05f, 0.25f, 0.12f));
             // Trees (names match the Blender materials in Tools/Blender/build_props.py).
             M("Tree_Needles", new Color(0.025f, 0.035f, 0.03f));
             M("Tree_Bark", new Color(0.05f, 0.04f, 0.03f));

@@ -51,10 +51,24 @@ namespace ForestCamp
         public bool IsMoving { get; private set; }
         public Transform Eyes => cameraPivot;
 
+        const string SensitivityKey = "MouseSensitivity";
+        float sensitivityScale = 1f;
+        /// <summary>Multiplier on mouse look, set from the title/pause menu and remembered between runs.</summary>
+        public float SensitivityScale
+        {
+            get => sensitivityScale;
+            set
+            {
+                sensitivityScale = Mathf.Clamp(value, 0.2f, 3f);
+                PlayerPrefs.SetFloat(SensitivityKey, sensitivityScale);
+            }
+        }
+
         void Awake()
         {
             controller = GetComponent<CharacterController>();
             Stamina = maxStamina;
+            sensitivityScale = PlayerPrefs.GetFloat(SensitivityKey, 1f);
         }
 
         void Update()
@@ -98,8 +112,9 @@ namespace ForestCamp
 
         void Look(Vector2 delta)
         {
-            transform.Rotate(0f, delta.x * mouseSensitivity, 0f);
-            pitch = Mathf.Clamp(pitch - delta.y * mouseSensitivity, -85f, 85f);
+            float s = mouseSensitivity * sensitivityScale;
+            transform.Rotate(0f, delta.x * s, 0f);
+            pitch = Mathf.Clamp(pitch - delta.y * s, -85f, 85f);
             cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
         }
 
