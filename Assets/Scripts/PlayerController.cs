@@ -34,6 +34,13 @@ namespace ForestCamp
         [SerializeField] float standEyeHeight = 1.6f;
         [SerializeField] float crouchEyeHeight = 0.85f;
 
+        [Header("Swimming")]
+        [SerializeField] float swimSpeed = 1.8f;
+        [SerializeField] float swimSprintSpeed = 3f;
+        [Tooltip("How far below the surface the player's feet float (eyes stay just above the water).")]
+        [SerializeField] float floatDepth = 1.3f;
+        [SerializeField] float climbOutSeconds = 0.45f;
+
         [Header("Look")]
         [SerializeField] float mouseSensitivity = 0.08f;
 
@@ -41,6 +48,9 @@ namespace ForestCamp
         Vector3 horizontalVelocity;
         float verticalVelocity;
         float pitch;
+        bool climbing;
+        Vector3 climbFrom, climbTo;
+        float climbT;
         float regenTimer;
         bool exhausted;
 
@@ -49,6 +59,9 @@ namespace ForestCamp
         public bool IsSprinting { get; private set; }
         public bool IsCrouching { get; private set; }
         public bool IsMoving { get; private set; }
+        public bool IsSwimming { get; private set; }
+        /// <summary>Raised when the player enters (true) or leaves (false) the water.</summary>
+        public event System.Action<bool> SwimmingChanged;
         public Transform Eyes => cameraPivot;
 
         const string SensitivityKey = "MouseSensitivity";
@@ -94,20 +107,86 @@ namespace ForestCamp
             if (kb.aKey.isPressed) input.x -= 1;
             input = Vector2.ClampMagnitude(input, 1f);
 
-            UpdateCrouch(kb.leftCtrlKey.isPressed || kb.cKey.isPressed);
+            if (climbing)
+            {
+                TickClimb();
+                return;
+            }
+
+            // Swimming: chest below the water surface.
+            bool swimming = WaterVolume.TryGetSurface(transform.position + Vector3.up * 1.0f, out float surface);
+            if (swimming != IsSwimming)
+            {
+                IsSwimming = swimming;
+                SwimmingChanged?.Invoke(swimming);
+            }
+
+            UpdateCrouch(!IsSwimming && (kb.leftCtrlKey.isPressed || kb.cKey.isPressed));
 
             IsMoving = input.sqrMagnitude > 0.01f;
             bool wantsSprint = kb.leftShiftKey.isPressed && IsMoving && input.y > 0 && !IsCrouching;
             UpdateStamina(wantsSprint);
 
-            float speed = IsCrouching ? crouchSpeed : IsSprinting ? sprintSpeed : walkSpeed;
+            float speed = IsSwimming ? (IsSprinting ? swimSprintSpeed : swimSpeed)
+                : IsCrouching ? crouchSpeed : IsSprinting ? sprintSpeed : walkSpeed;
             Vector3 target = (transform.right * input.x + transform.forward * input.y) * speed;
             horizontalVelocity = Vector3.MoveTowards(horizontalVelocity, target, acceleration * Time.deltaTime);
 
-            if (controller.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
-            verticalVelocity += gravity * Time.deltaTime;
+            if (IsSwimming)
+            {
+                // Bob at the surface: a spring pulls the feet to floatDepth below the water.
+                float targetY = surface - floatDepth + Mathf.Sin(Time.time * 1.6f) * 0.04f;
+                verticalVelocity = (targetY - transform.position.y) * 4f;
+                if (input.y > 0.1f && TryStartClimbOut()) return;
+            }
+            else
+            {
+                if (controller.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
+                verticalVelocity += gravity * Time.deltaTime;
+            }
 
             controller.Move((horizontalVelocity + Vector3.up * verticalVelocity) * Time.deltaTime);
+        }
+
+        /// <summary>Swimming into the bank (or the dock) pulls the player up onto it.</summary>
+        bool TryStartClimbOut()
+        {
+            Vector3 chest = transform.position + Vector3.up * 1.0f;
+            if (!Physics.Raycast(chest, transform.forward, out RaycastHit wall, controller.radius + 0.5f, ~0, QueryTriggerInteraction.Ignore))
+                return false;
+            // Find the top of what we bumped into, a little past its edge.
+            Vector3 above = wall.point + transform.forward * 0.45f + Vector3.up * 2.5f;
+            if (!Physics.Raycast(above, Vector3.down, out RaycastHit top, 3f, ~0, QueryTriggerInteraction.Ignore)) return false;
+            float rise = top.point.y - transform.position.y;
+            if (rise < 0.3f || rise > 2.4f || top.normal.y < 0.7f) return false;
+            // Room to stand up there?
+            if (Physics.CheckCapsule(top.point + Vector3.up * (controller.radius + 0.05f), top.point + Vector3.up * (standHeight - controller.radius),
+                    controller.radius * 0.9f, ~0, QueryTriggerInteraction.Ignore))
+                return false;
+
+            climbing = true;
+            climbT = 0f;
+            climbFrom = transform.position;
+            climbTo = top.point + Vector3.up * 0.05f;
+            horizontalVelocity = Vector3.zero;
+            verticalVelocity = 0f;
+            controller.enabled = false;
+            return true;
+        }
+
+        void TickClimb()
+        {
+            climbT += Time.deltaTime / climbOutSeconds;
+            float t = Mathf.Clamp01(climbT);
+            // Up first, then forward: like hauling yourself over an edge.
+            Vector3 p = Vector3.Lerp(climbFrom, climbTo, t);
+            p.y = Mathf.Lerp(climbFrom.y, climbTo.y, Mathf.Clamp01(t * 1.6f));
+            transform.position = p;
+            if (t < 1f) return;
+            climbing = false;
+            controller.enabled = true;
+            IsSwimming = false;
+            SwimmingChanged?.Invoke(false);
         }
 
         void Look(Vector2 delta)

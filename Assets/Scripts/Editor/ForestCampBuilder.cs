@@ -95,6 +95,7 @@ namespace ForestCamp.EditorTools
             SetRef(ui, "flashlight", flashlight);
 
             BakeNavMesh(level.gameObject);
+            BuildWaterVolume();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AddToBuildSettings();
@@ -142,19 +143,25 @@ namespace ForestCamp.EditorTools
             var water = Box(lakeRoot, "Water", new Vector3(Lake.center.x, -0.35f, Lake.center.y), new Vector3(Lake.width, 0.02f, Lake.height), "Water");
             Object.DestroyImmediate(water.GetComponent<Collider>());
 
-            // Invisible shore walls so nobody falls into the lake; gap where the dock starts.
-            float h = 2.5f;
-            InvisibleWall(lakeRoot, new Vector3(Lake.center.x, h / 2, Lake.yMin), new Vector3(Lake.width, h, 0.3f));
-            InvisibleWall(lakeRoot, new Vector3(Lake.xMin, h / 2, Lake.center.y), new Vector3(0.3f, h, Lake.height));
-            InvisibleWall(lakeRoot, new Vector3(Lake.xMax, h / 2, Lake.center.y), new Vector3(0.3f, h, Lake.height));
-            float gapL = DockPos.x - 1.1f, gapR = DockPos.x + 1.1f;
-            InvisibleWall(lakeRoot, new Vector3((Lake.xMin + gapL) / 2, h / 2, Lake.yMax), new Vector3(gapL - Lake.xMin, h, 0.3f));
-            InvisibleWall(lakeRoot, new Vector3((gapR + Lake.xMax) / 2, h / 2, Lake.yMax), new Vector3(Lake.xMax - gapR, h, 0.3f));
+            // No shore walls: the lake is open for swimming (see WaterVolume / PlayerController).
+            // The water volume lives outside "Level" so the NavMesh bake ignores it.
         }
 
         static void Slab(Transform parent, string name, float x0, float x1, float z0, float z1)
         {
             Box(parent, name, new Vector3((x0 + x1) / 2, -0.5f, (z0 + z1) / 2), new Vector3(x1 - x0, 1f, z1 - z0), "Ground");
+        }
+
+        /// <summary>Swimmable water: from the lake bed up to the surface.</summary>
+        static void BuildWaterVolume()
+        {
+            const float surface = -0.35f, bed = -2f;
+            var go = new GameObject("Lake Water Volume");
+            go.transform.position = new Vector3(Lake.center.x, (surface + bed) / 2f, Lake.center.y);
+            var box = go.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = new Vector3(Lake.width, surface - bed, Lake.height);
+            go.AddComponent<WaterVolume>();
         }
 
         static void BuildFence(Transform parent, out ExitGate gate)
@@ -343,9 +350,7 @@ namespace ForestCamp.EditorTools
             foreach (var x in new[] { -width / 2, width / 2 })
                 Box(root, "Piling", start + new Vector3(x, -1f, -z - 0.5f), new Vector3(0.25f, 2.2f, 0.25f), "WoodDark");
             // Invisible rails so you can't step off into the water.
-            InvisibleWall(root, center + new Vector3(-width / 2 - 0.1f, 1.2f, 0), new Vector3(0.2f, 2.5f, len));
-            InvisibleWall(root, center + new Vector3(width / 2 + 0.1f, 1.2f, 0), new Vector3(0.2f, 2.5f, len));
-            InvisibleWall(root, start + new Vector3(0, 1.2f, -len - 0.1f), new Vector3(width, 2.5f, 0.2f));
+            // No rails: jumping off the dock into the lake is a way to escape.
             // Rowboat tied at the end.
             var boat = Box(root, "Rowboat", start + new Vector3(2.2f, -0.35f, -len + 1.5f), new Vector3(1.3f, 0.5f, 3.4f), "WoodDark");
             boat.transform.rotation = Quaternion.Euler(0, 12f, 4f);
@@ -476,7 +481,7 @@ namespace ForestCamp.EditorTools
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.25f);
             main.startSize = new ParticleSystem.MinMaxCurve(5f, 9f);
             main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            main.startColor = new Color(0.55f, 0.62f, 0.75f, 0.09f);
+            main.startColor = new Color(0.55f, 0.62f, 0.75f, 0.2f);
             main.maxParticles = 120;
             main.prewarm = true;
             var emission = mist.emission;
@@ -498,7 +503,7 @@ namespace ForestCamp.EditorTools
             fm.prewarm = true;
             fm.startLifetime = new ParticleSystem.MinMaxCurve(4f, 8f);
             fm.startSpeed = 0.1f;
-            fm.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.09f);
+            fm.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.24f);
             fm.startColor = new Color(0.85f, 1f, 0.45f, 1f);
             fm.maxParticles = 80;
             var fe = flies.emission;
@@ -900,7 +905,7 @@ namespace ForestCamp.EditorTools
             // Silhouette palette: near-black shapes against a cold blue fog, few accents.
             M("Ground", new Color(0.07f, 0.08f, 0.09f));
             M("Mud", new Color(0.03f, 0.03f, 0.03f));
-            M("Water", new Color(0.04f, 0.05f, 0.07f), 0.95f);
+            M("Water", new Color(0.015f, 0.02f, 0.028f), 0.2f); // low smoothness: dark water, not a mirror of the grey sky
             M("Bark", new Color(0.05f, 0.04f, 0.03f));
             M("Wood", new Color(0.13f, 0.11f, 0.09f));
             M("WoodDark", new Color(0.07f, 0.06f, 0.05f));

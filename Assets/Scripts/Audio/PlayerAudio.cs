@@ -43,6 +43,7 @@ namespace ForestCamp.Audio
         void Start()
         {
             if (flashlight != null) flashlight.Toggled += OnFlashlight;
+            player.SwimmingChanged += OnSwimming;
             var gm = GameManager.Instance;
             if (gm != null)
             {
@@ -57,6 +58,7 @@ namespace ForestCamp.Audio
         void OnDestroy()
         {
             if (flashlight != null) flashlight.Toggled -= OnFlashlight;
+            if (player != null) player.SwimmingChanged -= OnSwimming;
             var gm = GameManager.Instance;
             if (gm != null)
             {
@@ -79,10 +81,17 @@ namespace ForestCamp.Audio
             delta.y = 0f;
             lastPos = pos;
             if (player.IsMoving && delta.magnitude < 2f) stepDistance += delta.magnitude;
-            float stride = player.IsCrouching ? 0.55f : player.IsSprinting ? 1.0f : 0.75f;
+            float stride = player.IsSwimming ? 1.1f : player.IsCrouching ? 0.55f : player.IsSprinting ? 1.0f : 0.75f;
             if (stepDistance >= stride)
             {
                 stepDistance = 0f;
+                if (player.IsSwimming)
+                {
+                    // Swim stroke: a soft splash.
+                    steps.pitch = Random.Range(0.7f, 0.85f);
+                    steps.PlayOneShot(SoundSynth.WetStep, player.IsSprinting ? 0.6f : 0.4f);
+                    return;
+                }
                 float vol = player.IsCrouching ? 0.12f : player.IsSprinting ? 0.65f : 0.35f;
                 steps.pitch = Random.Range(0.9f, 1.1f);
                 steps.PlayOneShot(SoundSynth.Footstep(stepVariant++ % 4), vol * stepVolume / 0.35f);
@@ -97,6 +106,13 @@ namespace ForestCamp.Audio
                 breath.pitch = Random.Range(0.95f, 1.1f);
                 breath.PlayOneShot(SoundSynth.Breath, Mathf.Lerp(0.15f, 0.6f, low));
             }
+        }
+
+        void OnSwimming(bool inWater)
+        {
+            // Splash going in, dripping coming out.
+            steps.pitch = inWater ? 0.6f : 1.1f;
+            steps.PlayOneShot(SoundSynth.WetStep, inWater ? 0.9f : 0.5f);
         }
 
         void OnFlashlight(bool on) => sfx.PlayOneShot(SoundSynth.Click, 0.5f);

@@ -10,6 +10,8 @@ A first-person survival horror game made in **Unity 6** with **C#**. You are alo
 - With all four, the **gate opens**. Get through it to escape.
 - Sprinting is fast but loud and burns stamina. Crouching is slow but quiet.
 - Your **flashlight** shows the way, drains its battery, and gets attention.
+- Spare **batteries** lie around the camp: one by the campfire and one on the table in each of the other three cabins.
+- You can **swim** in the lake. Creatures can't follow you into the water, but they wait on the shore. Swim into the bank to climb out.
 
 | Keys | Creature | Behaviour |
 |---|---|---|

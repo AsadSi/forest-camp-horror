@@ -49,6 +49,7 @@ namespace ForestCamp
             gm.PauseChanged += OnPauseChanged;
             gm.TitleClosed += OnTitleClosed;
             OnKeyCollected(gm.KeysCollected);
+            if (player != null) player.SwimmingChanged += OnSwimming;
             monsters = FindObjectsByType<MonsterAI>();
             foreach (var m in monsters) m.Woke += OnMonsterWoke;
             titlePanel.SetActive(gm.ShowingTitle);
@@ -70,6 +71,7 @@ namespace ForestCamp
             gm.GameEnded -= OnGameEnded;
             gm.PauseChanged -= OnPauseChanged;
             gm.TitleClosed -= OnTitleClosed;
+            if (player != null) player.SwimmingChanged -= OnSwimming;
             if (monsters != null)
                 foreach (var m in monsters) if (m != null) m.Woke -= OnMonsterWoke;
         }
@@ -104,6 +106,15 @@ namespace ForestCamp
             keysText.text = $"Keys {count}/{GameManager.Instance.TotalKeys}";
             if (count > 0 && count < GameManager.Instance.TotalKeys && wakeHintFrame != Time.frameCount)
                 ShowHint("You found a key. Something heard it.", 3f);
+        }
+
+        bool swimHintShown;
+
+        void OnSwimming(bool inWater)
+        {
+            if (!inWater || swimHintShown) return;
+            swimHintShown = true;
+            ShowHint("Swimming is slow and splashing is loud. Swim into the bank to climb out.", 5f);
         }
 
         void OnPauseChanged(bool paused) => pausePanel.SetActive(paused);
