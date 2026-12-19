@@ -96,13 +96,13 @@ namespace ForestCamp.EditorTools
 
         static void SetupLighting()
         {
-            var fogColor = new Color(0.035f, 0.045f, 0.06f);
+            var fogColor = new Color(0.12f, 0.14f, 0.17f); // light enough that trees and the monster silhouette against it
             RenderSettings.skybox = null;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.035f, 0.04f, 0.055f);
+            RenderSettings.ambientLight = new Color(0.07f, 0.08f, 0.1f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.055f;
+            RenderSettings.fogDensity = 0.045f;
             RenderSettings.fogColor = fogColor;
             RenderSettings.sun = null;
 
@@ -110,7 +110,7 @@ namespace ForestCamp.EditorTools
             var moon = new GameObject("Moonlight").AddComponent<Light>();
             moon.type = LightType.Directional;
             moon.color = new Color(0.55f, 0.65f, 0.9f);
-            moon.intensity = 0.06f;
+            moon.intensity = 0.15f;
             moon.shadows = LightShadows.Soft;
             moon.transform.rotation = Quaternion.Euler(35f, -40f, 0f);
         }
@@ -182,7 +182,7 @@ namespace ForestCamp.EditorTools
             lamp.type = LightType.Point;
             lamp.color = new Color(1f, 0.15f, 0.1f);
             lamp.range = 7f;
-            lamp.intensity = 1.5f;
+            lamp.intensity = 40f; // candela
 
             // Exit trigger sits just outside the fence.
             var trigger = gateGo.AddComponent<BoxCollider>();
@@ -236,8 +236,8 @@ namespace ForestCamp.EditorTools
             ember.transform.localPosition = new Vector3(0, 0.4f, 0);
             ember.type = LightType.Point;
             ember.color = new Color(1f, 0.35f, 0.1f);
-            ember.range = 6f;
-            ember.intensity = 1.2f;
+            ember.range = 7f;
+            ember.intensity = 45f; // candela
         }
 
         /// <summary>A 6x6 cabin with a door gap in the front wall. Returns its transform (forward = door side).</summary>
@@ -246,7 +246,7 @@ namespace ForestCamp.EditorTools
             var root = Group(parent, "Cabin");
             root.position = pos;
             root.rotation = Quaternion.Euler(0, yaw, 0);
-            const float w = 6f, d = 6f, h = 2.8f, t = 0.2f, door = 1.8f;
+            const float w = 6f, d = 6f, h = 2.8f, t = 0.2f, door = 2.3f;
             Box(root, "Floor", new Vector3(0, 0.05f, 0), new Vector3(w, 0.1f, d), "WoodDark");
             Box(root, "Wall Back", new Vector3(0, h / 2, -d / 2), new Vector3(w, h, t), "Wood");
             Box(root, "Wall L", new Vector3(-w / 2, h / 2, 0), new Vector3(t, h, d), "Wood");
@@ -254,7 +254,7 @@ namespace ForestCamp.EditorTools
             float side = (w - door) / 2;
             Box(root, "Wall Front L", new Vector3(-(door / 2 + side / 2), h / 2, d / 2), new Vector3(side, h, t), "Wood");
             Box(root, "Wall Front R", new Vector3(door / 2 + side / 2, h / 2, d / 2), new Vector3(side, h, t), "Wood");
-            Box(root, "Lintel", new Vector3(0, h - 0.3f, d / 2), new Vector3(door, 0.6f, t), "Wood");
+            Box(root, "Lintel", new Vector3(0, h - 0.15f, d / 2), new Vector3(door, 0.3f, t), "Wood");
             // Pitched roof from two tilted slabs.
             var r1 = Box(root, "Roof L", new Vector3(-w / 4, h + 0.75f, 0), new Vector3(w / 2 + 0.9f, 0.15f, d + 0.8f), "Roof");
             r1.transform.localRotation = Quaternion.Euler(0, 0, 28f);
@@ -316,7 +316,7 @@ namespace ForestCamp.EditorTools
             {
                 float y = (i + 1) * rise;
                 float x = -size / 2 - 0.2f - (steps - i) * run + run / 2;
-                Box(stair, "Step", new Vector3(x, y / 2, 0), new Vector3(run, y, 1.3f), "Wood");
+                Box(stair, "Step", new Vector3(x, y / 2, 0), new Vector3(run, y, 2.4f), "Wood");
             }
             return TowerPos + new Vector3(0.6f, top, 0);
         }
@@ -426,8 +426,8 @@ namespace ForestCamp.EditorTools
             glint.transform.SetParent(key.transform, false);
             glint.type = LightType.Point;
             glint.color = new Color(1f, 0.85f, 0.5f);
-            glint.range = 2.2f;
-            glint.intensity = 0.8f;
+            glint.range = 2.5f;
+            glint.intensity = 6f; // candela
         }
 
         static PlayerController BuildPlayer(out Flashlight flashlight, out Volume volume)
@@ -465,10 +465,10 @@ namespace ForestCamp.EditorTools
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Spot;
             light.color = new Color(1f, 0.93f, 0.8f);
-            light.range = 28f;
+            light.range = 30f;
             light.spotAngle = 52f;
             light.innerSpotAngle = 22f;
-            light.intensity = 9f;
+            light.intensity = 500f; // candela (URP physical light units)
             light.shadows = LightShadows.Soft;
             flashlight = lightGo.AddComponent<Flashlight>();
 
@@ -617,12 +617,12 @@ namespace ForestCamp.EditorTools
             M("Roof", new Color(0.15f, 0.14f, 0.14f));
             M("Stone", new Color(0.3f, 0.3f, 0.3f));
             M("Ash", new Color(0.08f, 0.07f, 0.07f), 0f, new Color(0.25f, 0.06f, 0.01f));
-            M("Metal", new Color(0.25f, 0.26f, 0.28f), 0.5f);
+            M("Metal", new Color(0.1f, 0.1f, 0.11f), 0.3f);
             M("BusPaint", new Color(0.45f, 0.36f, 0.12f), 0.3f);
             M("Glass", new Color(0.05f, 0.06f, 0.07f), 0.9f);
             M("Rubber", new Color(0.04f, 0.04f, 0.04f));
             M("Brass", new Color(0.85f, 0.65f, 0.25f), 0.8f, new Color(0.3f, 0.22f, 0.06f));
-            M("Monster", new Color(0.015f, 0.015f, 0.02f), 0.05f);
+            M("Monster", new Color(0.035f, 0.033f, 0.04f), 0.05f);
             M("Invisible", Color.clear);
         }
 
