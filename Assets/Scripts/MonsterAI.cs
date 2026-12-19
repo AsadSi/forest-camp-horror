@@ -105,6 +105,9 @@ namespace ForestCamp
 
         void Start()
         {
+            // The agent is saved disabled: enabling it here, after every OnEnable has run, guarantees the
+            // NavMeshSurface has already loaded its data (in a player build the order of OnEnable calls is not fixed).
+            if (!agent.enabled) agent.enabled = true;
             if (patrolPoints.Length > 0) patrolIndex = Random.Range(0, patrolPoints.Length);
             var gm = GameManager.Instance;
             if (gm != null)

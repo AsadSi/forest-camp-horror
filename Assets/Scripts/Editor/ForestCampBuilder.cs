@@ -628,6 +628,7 @@ namespace ForestCamp.EditorTools
             agent.angularSpeed = 360f;
             agent.stoppingDistance = 0.3f;
             agent.autoBraking = false;
+            agent.enabled = false; // MonsterAI.Start enables it once the NavMesh is loaded
 
             var route = new GameObject(c.Name + " Route").transform;
             route.SetParent(parent, false);
