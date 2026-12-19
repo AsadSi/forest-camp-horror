@@ -27,3 +27,7 @@
 
 # Downloaded source models (converted copies live in Assets/Art/Scenery)
 /.downloads/
+
+# Sketchfab "Free Standard" assets: usable in the game, not redistributable as raw files
+/Assets/Art/LocalOnly/
+/Assets/Art/LocalOnly.meta

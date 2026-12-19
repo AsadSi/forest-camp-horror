@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using Unity.AI.Navigation;
 using UnityEditor;
@@ -36,9 +37,9 @@ namespace ForestCamp.EditorTools
         static readonly Vector3 DockPos = new Vector3(35, 0, -15); // where the dock meets the shore
         static readonly Vector3 GatePos = new Vector3(0, 0, -Half);
         static readonly Vector3 PlayerSpawn = new Vector3(0, 0.1f, -48);
-        static readonly Vector3 MonsterSpawn = new Vector3(-10, 0, 42);      // The Counselor
+        static readonly Vector3 MonsterSpawn = new Vector3(-10, 0, 42);      // The Dead Camper
         static readonly Vector3 DrownedSpawn = new Vector3(29, 0, -10);     // north shore of the lake
-        static readonly Vector3 RootbackSpawn = new Vector3(-42, 0, 4);     // west woods, posing as a stump
+        static readonly Vector3 WatcherSpawn = new Vector3(-42, 0, 4);      // west woods, standing among the trees
         static readonly Vector3 AntlerSpawn = new Vector3(42, 0, 46);       // north-east corner
 
         static Dictionary<string, Material> mats;
@@ -392,7 +393,7 @@ namespace ForestCamp.EditorTools
             var clear = new List<(Vector3 p, float r)>
             {
                 (CampfirePos, 9f), (KeyCabinPos, 7f), (BusPos, 8f), (TowerPos, 9f), (TowerPos + new Vector3(-8f, 0, 0), 4f), (GatePos, 9f),
-                (MonsterSpawn, 3f), (DrownedSpawn, 3f), (RootbackSpawn, 3f), (AntlerSpawn, 3f),
+                (MonsterSpawn, 3f), (DrownedSpawn, 3f), (WatcherSpawn, 3f), (AntlerSpawn, 3f),
                 (PlayerSpawn, 5f), (new Vector3(DockPos.x, 0, DockPos.z + 2f), 5f),
             };
             foreach (var c in OtherCabins) clear.Add((c, 6.5f));
@@ -421,7 +422,7 @@ namespace ForestCamp.EditorTools
             }
         }
 
-        // "Pine" is the downloaded Sketchfab model (Assets/Art/Scenery); DeadTree is ours (Rootback hides among them).
+        // "Pine" is the downloaded Sketchfab model (Assets/Art/Scenery); DeadTree is ours.
         static readonly string[] TreeModels = { "Pine", "Pine", "Pine", "Pine", "Pine", "DeadTree" };
 
         static void BuildTree(Transform parent, Vector3 pos, float scale, float yaw, int variant)
@@ -703,6 +704,15 @@ namespace ForestCamp.EditorTools
             public float TerritoryRadius;
             public Vector3[] Route;
             public Vector3[] EmergePoints;
+
+            // Rigged, downloaded creatures (null ModelPath = our Blender model in Assets/Art/Monsters).
+            public string ModelPath;
+            public float ModelScale = 1f, ModelYaw = 180f;
+            public string KeepMesh;                           // keep only this mesh (and its skeleton) from a multi-character file
+            public Dictionary<string, string> Textures;      // material name -> texture path
+            public Color Tint = Color.white;
+            public bool FaceWhenStill;
+            public string[] ArmsDown;                         // arm bone, elbow bone pairs to pose hanging down (no-animation models)
         }
 
         static void BuildCreatures(PlayerController player, Flashlight flashlight)
@@ -722,17 +732,23 @@ namespace ForestCamp.EditorTools
             {
                 new CreatureSpec
                 {
-                    Name = "The Counselor", Model = "Counselor", Spawn = MonsterSpawn, WakeAtKeys = 0,
-                    Height = 3.1f, Radius = 0.35f, EyeHeight = 2.85f, Patrol = 1.8f, Investigate = 3f, Chase = 4.2f,
-                    Voice = CreatureAudio.Voice.Counselor, StepStride = 1.4f,
-                    HeadTilt = 24f, Route = camp,
+                    // Always hunting. Low-poly zombie (Sketchfab "Free Standard": kept out of git, see README).
+                    Name = "The Dead Camper", Spawn = MonsterSpawn, WakeAtKeys = 0,
+                    ModelPath = "Assets/Art/LocalOnly/Zombie/Zombie.fbx", KeepMesh = "lpMale_zombie_B", ModelYaw = 0f, ModelScale = 1.1f,
+                    Textures = new Dictionary<string, string> { { "peopleColors", "Assets/Art/LocalOnly/Zombie/world_people_colors.png" } },
+                    Tint = new Color(0.55f, 0.6f, 0.55f),
+                    Height = 2f, Radius = 0.35f, EyeHeight = 1.75f, Patrol = 1.6f, Investigate = 2.8f, Chase = 4.2f,
+                    Voice = CreatureAudio.Voice.Counselor, StepStride = 1.0f, Route = camp,
                 },
                 new CreatureSpec
                 {
-                    Name = "The Drowned", Model = "Drowned", Spawn = DrownedSpawn, WakeAtKeys = 1,
+                    Name = "The Drowned", Spawn = DrownedSpawn, WakeAtKeys = 1,
                     WakeMessage = "Something climbed out of the lake.",
-                    Height = 2.3f, Radius = 0.4f, EyeHeight = 2.05f, Patrol = 1.2f, Investigate = 2.2f, Chase = 3.2f,
-                    SprintHear = 16f, WalkHear = 5f, Voice = CreatureAudio.Voice.Drowned, StepStride = 0.9f, HideWhileDormant = true, Stride = 18f, HeadTilt = -8f,
+                    ModelPath = "Assets/Art/Characters/MissGalaxy/MissGalaxy.fbx", ModelYaw = 0f, ModelScale = 1.05f,
+                    Textures = new Dictionary<string, string> { { "Miss Galaxy", "Assets/Art/Characters/MissGalaxy/Miss_Galaxy.png" } },
+                    Tint = new Color(0.45f, 0.55f, 0.6f), // cold, waterlogged
+                    Height = 2.1f, Radius = 0.35f, EyeHeight = 1.85f, Patrol = 1.2f, Investigate = 2.2f, Chase = 3.2f,
+                    SprintHear = 16f, WalkHear = 5f, Voice = CreatureAudio.Voice.Drowned, StepStride = 0.9f, HideWhileDormant = true,
                     TerritoryRadius = 26f,
                     // Shore spots around the lake; it climbs out at the one furthest from the player.
                     EmergePoints = new[] { DrownedSpawn, new Vector3(20, 0, -30), new Vector3(36, 0, -39), new Vector3(48, 0, -24) },
@@ -744,14 +760,25 @@ namespace ForestCamp.EditorTools
                 },
                 new CreatureSpec
                 {
-                    Name = "Rootback", Model = "Rootback", Spawn = RootbackSpawn, WakeAtKeys = 2,
-                    WakeMessage = "One of the dead trees is not a tree.",
-                    Height = 1.9f, Radius = 0.45f, EyeHeight = 1.2f, Patrol = 2.2f, Investigate = 3.2f, Chase = 5.4f,
-                    LoseSightGrace = 0.8f, Voice = CreatureAudio.Voice.Rootback, StepStride = 0.8f,
-                    SightRange = 16f, Ambush = true, StumpPose = true, Gait = MonsterAnimator.Gait.Quadruped, Stride = 38f,
+                    // Stands motionless among the trees, always turning to face you; glides at you if you walk close.
+                    Name = "The Watcher", Spawn = WatcherSpawn, WakeAtKeys = 2,
+                    WakeMessage = "Someone is standing in the trees, watching. Don't walk near her. Crouch.",
+                    ModelPath = "Assets/Art/Characters/AnimeGirl/AnimeGirl.fbx", ModelYaw = 180f, ModelScale = 1.15f,
+                    Textures = new Dictionary<string, string>
+                    {
+                        { "hair", "Assets/Art/Characters/AnimeGirl/hair_white_2D_View.png" },
+                        { "hair shadow", "Assets/Art/Characters/AnimeGirl/hairshadow.png" },
+                        { "top", "Assets/Art/Characters/AnimeGirl/top_2D_View.png" },
+                        { "bot", "Assets/Art/Characters/AnimeGirl/bot_2D_View.png" },
+                    },
+                    Tint = new Color(0.26f, 0.26f, 0.3f), // greyed out so she is a pale shape in the dark, not a bright figure
+                    ArmsDown = new[] { "Left arm", "Left elbow", "Right arm", "Right elbow" },
+                    Height = 1.8f, Radius = 0.35f, EyeHeight = 1.65f, Patrol = 2.2f, Investigate = 3.2f, Chase = 5.2f,
+                    LoseSightGrace = 0.8f, Voice = CreatureAudio.Voice.Counselor, StepStride = 99f, // glides: no footsteps
+                    SightRange = 18f, Ambush = true, FaceWhenStill = true,
                     Route = new[]
                     {
-                        RootbackSpawn, new Vector3(-30, 0, 30), new Vector3(-14, 0, 12), new Vector3(-40, 0, -20),
+                        WatcherSpawn, new Vector3(-30, 0, 30), new Vector3(-14, 0, 12), new Vector3(-40, 0, -20),
                         new Vector3(-18, 0, -26), new Vector3(8, 0, 40), new Vector3(-48, 0, 40),
                     },
                 },
@@ -779,12 +806,18 @@ namespace ForestCamp.EditorTools
             go.transform.SetParent(parent, false);
             go.transform.position = c.Spawn;
 
-            // Blender model faces -Z after import; turn it to face the agent's +Z.
+            // Pivot that turns the model to face the agent's +Z (our Blender models face -Z after import).
             var model = new GameObject("Model");
             model.transform.SetParent(go.transform, false);
-            model.transform.localRotation = Quaternion.Euler(0, 180f, 0);
-            Instantiate($"Assets/Art/Monsters/{c.Model}.fbx", model.transform);
-            RemapMaterials(model, "Creature_");
+            model.transform.localRotation = Quaternion.Euler(0, c.ModelYaw, 0);
+            bool rigged = c.ModelPath != null;
+            var inst = Instantiate(c.ModelPath ?? $"Assets/Art/Monsters/{c.Model}.fbx", model.transform);
+            inst.transform.localScale = Vector3.one * c.ModelScale;
+            if (c.KeepMesh != null) IsolateCharacter(inst, c.KeepMesh);
+            if (c.ArmsDown != null) PoseArmsDown(inst, c.ArmsDown);
+            if (c.Textures != null) CharacterMaterials(inst, c.Name, c.Textures, c.Tint);
+            else RemapMaterials(model, "Creature_");
+            Animator animator = rigged ? AddLoopingAnimator(inst, c.ModelPath, c.Name) : null;
 
             var col = go.AddComponent<CapsuleCollider>();
             col.height = c.Height;
@@ -861,10 +894,20 @@ namespace ForestCamp.EditorTools
             aso.FindProperty("strideAngle").floatValue = c.Stride;
             aso.FindProperty("headTilt").floatValue = c.HeadTilt;
             aso.FindProperty("jerky").boolValue = c.Jerky;
+            aso.FindProperty("animateLimbs").boolValue = !rigged;
             aso.FindProperty("stumpPose").boolValue = c.StumpPose;
             aso.FindProperty("hideWhileDormant").boolValue = c.HideWhileDormant;
             aso.FindProperty("riseDepth").floatValue = c.Height + 0.2f;
             aso.ApplyModifiedPropertiesWithoutUndo();
+
+            if (rigged)
+            {
+                var rig = go.AddComponent<RiggedCreatureAnimator>();
+                var rso = new SerializedObject(rig);
+                rso.FindProperty("animator").objectReferenceValue = animator;
+                rso.FindProperty("facePlayerWhenStill").boolValue = c.FaceWhenStill;
+                rso.ApplyModifiedPropertiesWithoutUndo();
+            }
 
             var audio = go.AddComponent<CreatureAudio>();
             var auso = new SerializedObject(audio);
@@ -933,6 +976,94 @@ namespace ForestCamp.EditorTools
                 if (t != null) return t;
             }
             return null;
+        }
+
+        /// <summary>From a file holding several characters, keep one mesh and the skeleton it is bound to; centre it.</summary>
+        static void IsolateCharacter(GameObject inst, string keepMesh)
+        {
+            PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            SkinnedMeshRenderer keep = null;
+            foreach (var smr in inst.GetComponentsInChildren<SkinnedMeshRenderer>()) if (smr.name == keepMesh) keep = smr;
+            if (keep == null) throw new System.Exception($"No mesh '{keepMesh}' in {inst.name}");
+            Transform rigRoot = keep.rootBone;
+            while (rigRoot.parent != inst.transform) rigRoot = rigRoot.parent;
+            foreach (Transform child in inst.transform.Cast<Transform>().ToList())
+                if (child != keep.transform && child != rigRoot) Object.DestroyImmediate(child.gameObject);
+            // Move so the character's hips sit over the creature's origin.
+            Vector3 hips = inst.transform.InverseTransformPoint(keep.rootBone.position);
+            inst.transform.localPosition -= inst.transform.localRotation * Vector3.Scale(new Vector3(hips.x, 0f, hips.z), inst.transform.localScale);
+        }
+
+        /// <summary>Rotates each arm bone so the arm hangs down beside the body (for models delivered in a T/A-pose).</summary>
+        static void PoseArmsDown(GameObject inst, string[] pairs)
+        {
+            var bones = inst.GetComponentsInChildren<Transform>();
+            Transform Bone(string n) => System.Array.Find(bones, b => b.name == n);
+            for (int i = 0; i + 1 < pairs.Length; i += 2)
+            {
+                Transform arm = Bone(pairs[i]), elbow = Bone(pairs[i + 1]);
+                if (arm == null || elbow == null) continue;
+                Vector3 current = elbow.position - arm.position;
+                Vector3 side = Vector3.ProjectOnPlane(current, Vector3.up).normalized * 0.15f; // keep a little gap from the body
+                Vector3 target = Vector3.down + side;
+                arm.rotation = Quaternion.FromToRotation(current, target) * arm.rotation;
+            }
+        }
+
+        /// <summary>URP materials for a rigged character: textures by material name, tinted toward the night palette.</summary>
+        static void CharacterMaterials(GameObject root, string creature, Dictionary<string, string> textures, Color tint)
+        {
+            foreach (var r in root.GetComponentsInChildren<Renderer>())
+            {
+                var list = r.sharedMaterials;
+                for (int i = 0; i < list.Length; i++)
+                {
+                    if (list[i] == null) continue;
+                    string matName = list[i].name;
+                    string key = $"Character_{creature.Replace(" ", "")}_{matName.Replace(" ", "")}";
+                    if (!mats.TryGetValue(key, out var mat))
+                    {
+                        string path = $"{GeneratedDir}/M_{key}.mat";
+                        mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                        if (mat == null)
+                        {
+                            mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                            AssetDatabase.CreateAsset(mat, path);
+                        }
+                        Texture2D tex = textures.TryGetValue(matName, out var texPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(texPath) : null;
+                        mat.SetTexture("_BaseMap", tex);
+                        mat.SetColor("_BaseColor", tex != null ? tint : new Color(0.03f, 0.03f, 0.035f)); // untextured parts go dark
+                        mat.SetFloat("_Smoothness", 0.15f);
+                        bool cutout = tex != null && texPath.EndsWith(".png") && GraphicsFormatUtility.HasAlphaChannel(tex.graphicsFormat);
+                        mat.SetFloat("_AlphaClip", cutout ? 1f : 0f);
+                        mat.SetFloat("_Cutoff", 0.4f);
+                        mat.SetFloat("_Cull", cutout ? 0f : 2f);
+                        if (cutout) mat.EnableKeyword("_ALPHATEST_ON"); else mat.DisableKeyword("_ALPHATEST_ON");
+                        EditorUtility.SetDirty(mat);
+                        mats[key] = mat;
+                    }
+                    list[i] = mat;
+                }
+                r.sharedMaterials = list;
+            }
+        }
+
+        /// <summary>Animator playing the model's first clip on loop (none if the model has no clips).</summary>
+        static Animator AddLoopingAnimator(GameObject inst, string modelPath, string creature)
+        {
+            AnimationClip clip = null;
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(modelPath))
+                if (o is AnimationClip c && !c.name.StartsWith("__preview")) { clip = c; break; }
+            if (clip == null) return null;
+            string path = $"{GeneratedDir}/AC_{creature.Replace(" ", "")}.controller";
+            AssetDatabase.DeleteAsset(path);
+            var controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPathWithClip(path, clip);
+            var animator = inst.GetComponent<Animator>();
+            if (animator == null) animator = inst.AddComponent<Animator>(); // (no ?? on Unity objects)
+            animator.runtimeAnimatorController = controller;
+            animator.applyRootMotion = false;
+            animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            return animator;
         }
 
         static GameObject Instantiate(string assetPath, Transform parent)

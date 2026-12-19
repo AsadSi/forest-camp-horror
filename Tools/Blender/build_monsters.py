@@ -1,5 +1,6 @@
 """
-Builds the four camp creatures as low-poly, flat-shaded models and exports one FBX each.
+Builds Antler Hollow as a low-poly, flat-shaded model and exports it as FBX.
+(The other creatures are downloaded, rigged models: see Assets/Art/Characters.)
 
 Run from the repo root:
     blender -b --factory-startup --python Tools/Blender/build_monsters.py
@@ -166,89 +167,6 @@ def export(root, filename):
 # ---------------------------------------------------------------- creatures
 # Coordinates: Z up, character faces -Y, X = its left/right (+X = character's left side).
 
-def counselor():
-    """Very tall, thin camp counselor in rotted rags; blank stretched face; arms far too long."""
-    rng = random.Random(1)
-    hip, shoulder = 1.55, 2.5
-    body = Part("Body", (0, 0, hip))
-    body.box((0, 0, 2.05), (0.42, 0.24, 0.95), taper=1.35)                       # chest widening to shoulders
-    body.blob((0, 0, 1.58), (0.22, 0.15, 0.14))                                    # pelvis
-    body.limb((0, 0, 1.75), (0, 0, 1.25), 0.32, 0.36, "Rag", seg=9, jitter=0.07, rng=rng)  # torn shirt hem
-    body.limb((0, 0.02, 2.5), (0, -0.02, 2.72), 0.05, 0.045)                       # neck
-    head = Part("Head", (0, -0.02, 2.72), "Body")
-    head.blob((0, -0.03, 2.9), (0.12, 0.13, 0.19))
-    head.blob((0, -0.11, 2.9), (0.09, 0.05, 0.15), "Mask", jitter=0.008, rng=rng)  # blank face
-    parts = [body, head]
-    for side, s in (("L", 1), ("R", -1)):
-        arm = Part("Arm" + side, (s * 0.3, 0, shoulder), "Body")
-        arm.limb((s * 0.3, 0, shoulder), (s * 0.4, -0.02, 1.6), 0.055, 0.04)
-        arm.limb((s * 0.4, -0.02, 1.6), (s * 0.43, -0.06, 0.95), 0.04, 0.03)
-        for i, dx in enumerate((-0.03, 0, 0.03)):
-            arm.limb((s * 0.43, -0.06, 0.95), (s * (0.43 + dx * 2), -0.1 - 0.02 * i, 0.6), 0.012, 0.004)
-        leg = Part("Leg" + side, (s * 0.1, 0, hip), "Body")
-        leg.limb((s * 0.1, 0, hip), (s * 0.12, 0.02, 0.8), 0.06, 0.045)
-        leg.limb((s * 0.12, 0.02, 0.8), (s * 0.12, 0.0, 0.06), 0.045, 0.035)
-        leg.box((s * 0.12, -0.08, 0.04), (0.08, 0.24, 0.07))
-        parts += [arm, leg]
-    return assemble("Counselor", parts)
-
-
-def rootback():
-    """Wet bark and roots. Stands still like a dead stump, then runs on all fours."""
-    rng = random.Random(2)
-    body = Part("Body", (0, 0, 1.0))
-    # Long gnarled trunk lying along Y (front = -Y).
-    body.limb((0, 0.9, 1.05), (0, -0.7, 1.15), 0.33, 0.27, "Bark", seg=7, jitter=0.06, rng=rng)
-    for i in range(7):  # splinters along the back
-        y = -0.5 + i * 0.22
-        body.limb((rng.uniform(-0.1, 0.1), y, 1.3), (rng.uniform(-0.25, 0.25), y + rng.uniform(-0.2, 0.2), 1.6 + rng.uniform(0, 0.35)),
-                  0.05, 0.005, "Bark", seg=4)
-    head = Part("Head", (0, -0.75, 1.15), "Body")
-    head.blob((0, -0.95, 1.12), (0.2, 0.26, 0.18), "Bark", jitter=0.03, rng=rng)
-    for x, z in ((-0.08, 1.15), (0.08, 1.15)):
-        head.blob((x, -1.16, z), (0.025, 0.02, 0.025), "Eye", seg=6, rings=4)
-    for i in range(6):  # root antlers
-        a = (i / 5 - 0.5) * 1.6
-        head.limb((0, -0.9, 1.25), (math.sin(a) * 0.45, -0.85 + rng.uniform(-0.1, 0.15), 1.75 + rng.uniform(0, 0.25)), 0.035, 0.005, "Bark", seg=4)
-    parts = [body, head]
-    for name, x, y in (("ArmL", 0.28, -0.55), ("ArmR", -0.28, -0.55), ("LegL", 0.28, 0.65), ("LegR", -0.28, 0.65)):
-        leg = Part(name, (x, y, 1.0), "Body")
-        kx = x * 1.9
-        leg.limb((x, y, 1.0), (kx, y - 0.05, 0.7), 0.07, 0.05, "Bark", seg=5)
-        leg.limb((kx, y - 0.05, 0.7), (x * 1.5, y - 0.15, 0.02), 0.05, 0.02, "Bark", seg=5)
-        for k in (-1, 0, 1):  # root toes
-            leg.limb((x * 1.5, y - 0.15, 0.05), (x * 1.5 + k * 0.15, y - 0.3, 0.0), 0.02, 0.004, "Bark", seg=4)
-        parts.append(leg)
-    return assemble("Rootback", parts)
-
-
-def drowned():
-    """Pale, swollen, waterlogged; very long fingers; wet hair hides the face."""
-    rng = random.Random(3)
-    hip, shoulder = 1.05, 1.9
-    body = Part("Body", (0, 0, hip))
-    body.blob((0, 0, 1.5), (0.34, 0.27, 0.48), "Pale", seg=9, rings=7, jitter=0.03, rng=rng)  # bloated torso
-    body.blob((0, 0, 1.08), (0.24, 0.18, 0.14), "Pale")
-    head = Part("Head", (0, -0.02, 1.98), "Body")
-    head.blob((0, -0.03, 2.13), (0.14, 0.15, 0.17), "Pale")
-    # Hair: a ragged skirt hanging from the crown down to the chest, covering the face.
-    head.limb((0, -0.02, 2.32), (0, -0.06, 1.55), 0.08, 0.24, "Hair", seg=10, jitter=0.03, rng=rng)
-    parts = [body, head]
-    for side, s in (("L", 1), ("R", -1)):
-        arm = Part("Arm" + side, (s * 0.32, 0, shoulder), "Body")
-        arm.limb((s * 0.32, 0, shoulder), (s * 0.45, -0.05, 1.3), 0.075, 0.06, "Pale")
-        arm.limb((s * 0.45, -0.05, 1.3), (s * 0.5, -0.1, 0.78), 0.06, 0.045, "Pale")
-        for i in range(4):
-            fx = s * (0.47 + i * 0.025)
-            arm.limb((fx, -0.12, 0.78), (fx + s * 0.02, -0.16 - i * 0.01, 0.38), 0.014, 0.004, "Pale", seg=4)
-        leg = Part("Leg" + side, (s * 0.14, 0, hip), "Body")
-        leg.limb((s * 0.14, 0, hip), (s * 0.17, 0.02, 0.55), 0.11, 0.08, "Pale")
-        leg.limb((s * 0.17, 0.02, 0.55), (s * 0.17, 0, 0.05), 0.075, 0.06, "Pale")
-        leg.box((s * 0.17, -0.07, 0.04), (0.12, 0.26, 0.07), "Pale")
-        parts += [arm, leg]
-    return assemble("Drowned", parts)
-
-
 def antler_hollow():
     """Gaunt, skeletal, deer skull with broken antlers, ribcage showing."""
     rng = random.Random(4)
@@ -288,7 +206,7 @@ def antler_hollow():
 
 
 def main():
-    builders = {"Counselor.fbx": counselor, "Rootback.fbx": rootback, "Drowned.fbx": drowned, "AntlerHollow.fbx": antler_hollow}
+    builders = {"AntlerHollow.fbx": antler_hollow}
     for filename, fn in builders.items():
         reset_scene()
         root = fn()

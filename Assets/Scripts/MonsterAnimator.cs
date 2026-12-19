@@ -13,6 +13,8 @@ namespace ForestCamp
         public enum Gait { Biped, Quadruped }
 
         [SerializeField] Transform model;
+        [Tooltip("Swing the model's jointed parts. Off for rigged creatures, which RiggedCreatureAnimator animates.")]
+        [SerializeField] bool animateLimbs = true;
         [SerializeField] Gait gait = Gait.Biped;
         [Tooltip("Degrees each limb swings at full stride.")]
         [SerializeField] float strideAngle = 30f;
@@ -43,6 +45,8 @@ namespace ForestCamp
         {
             ai = GetComponent<MonsterAI>();
             body = GetComponent<Collider>();
+            modelRest = model.localPosition;
+            if (!animateLimbs) return;
             bodyJoint = Find("Body");
             head = Find("Head");
             armL = Find("ArmL");
@@ -55,7 +59,6 @@ namespace ForestCamp
             armRRest = armR.localRotation;
             legLRest = legL.localRotation;
             legRRest = legR.localRotation;
-            modelRest = model.localPosition;
         }
 
         void Start()
@@ -104,6 +107,8 @@ namespace ForestCamp
                 float e = 1f - (1f - riseT) * (1f - riseT);
                 model.localPosition = modelRest + Vector3.down * (riseDepth * (1f - e));
             }
+
+            if (!animateLimbs) return;
 
             if (jerky && !ai.IsFrozenByLight)
             {
