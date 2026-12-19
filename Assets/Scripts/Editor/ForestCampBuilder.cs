@@ -1,0 +1,724 @@
+using System.Collections.Generic;
+using System.IO;
+using Unity.AI.Navigation;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using Unity.Scripting.LifecycleManagement;
+
+namespace ForestCamp.EditorTools
+{
+    /// <summary>
+    /// Builds the greybox level from code: Stalker ▸ Build Forest Camp Scene.
+    /// Re-running it regenerates the scene, so layout tweaks live here and stay reviewable in git.
+    /// </summary>
+    [NoAutoStaticsCleanup] // editor-only build state, rebuilt on every run
+    public static class ForestCampBuilder
+    {
+        const string ScenePath = "Assets/Scenes/ForestCamp.unity";
+        const string GeneratedDir = "Assets/Generated";
+        const float Half = 55f; // fence half-size
+
+        // Lake hole in the ground (x/z rectangle).
+        static readonly Rect Lake = new Rect(25f, -35f, 20f, 20f);
+
+        static readonly Vector3 CampfirePos = new Vector3(0, 0, 0);
+        static readonly Vector3 KeyCabinPos = new Vector3(-20, 0, 10);
+        static readonly Vector3[] OtherCabins = { new Vector3(-26, 0, -12), new Vector3(16, 0, 16), new Vector3(-6, 0, 24) };
+        static readonly float[] OtherCabinYaws = { 80f, -135f, 170f };
+        static readonly Vector3 BusPos = new Vector3(-34, 0, -32);
+        static readonly Vector3 TowerPos = new Vector3(24, 0, 34);
+        static readonly Vector3 DockPos = new Vector3(35, 0, -15); // where the dock meets the shore
+        static readonly Vector3 GatePos = new Vector3(0, 0, -Half);
+        static readonly Vector3 PlayerSpawn = new Vector3(0, 0.1f, -48);
+        static readonly Vector3 MonsterSpawn = new Vector3(-10, 0, 42);
+
+        static Dictionary<string, Material> mats;
+        static Mesh coneMesh;
+
+        [MenuItem("Stalker/Build Forest Camp Scene")]
+        static void BuildFromMenu()
+        {
+            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) Build();
+        }
+
+        /// <summary>Non-interactive entry point (also used by automation).</summary>
+        public static void Build()
+        {
+            Directory.CreateDirectory(GeneratedDir);
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            CreateMaterials();
+            coneMesh = CreateConeMesh();
+
+            SetupLighting();
+            var level = new GameObject("Level").transform;
+            BuildGround(level);
+            BuildFence(level, out var gate);
+            BuildCampfire(level);
+            var keyCabin = BuildCabin(level, KeyCabinPos, 20f);
+            for (int i = 0; i < OtherCabins.Length; i++) BuildCabin(level, OtherCabins[i], OtherCabinYaws[i]);
+            BuildBus(level);
+            var towerTop = BuildWatchtower(level);
+            var dockEnd = BuildDock(level);
+            BuildTrees(level);
+
+            var gm = new GameObject("GameManager").AddComponent<GameManager>();
+
+            BuildKey("Key - Cabin", keyCabin.position + keyCabin.forward * -1.5f + Vector3.up * 0.6f, "Cabin");
+            BuildKey("Key - Dock", dockEnd + Vector3.up * 0.6f, "Dock");
+            BuildKey("Key - Bus", BusPos + Quaternion.Euler(0, 25f, 0) * new Vector3(2.6f, 0.6f, 1.5f), "Bus");
+            BuildKey("Key - Watchtower", towerTop + Vector3.up * 0.6f, "Watchtower");
+
+            var player = BuildPlayer(out var flashlight, out var volume);
+            var monster = BuildMonster(player, flashlight);
+
+            var tension = new GameObject("Tension").AddComponent<TensionEffect>();
+            SetRef(tension, "monster", monster);
+            SetRef(tension, "volume", volume);
+
+            var ui = new GameObject("UI").AddComponent<GameUI>();
+            SetRef(ui, "player", player);
+            SetRef(ui, "flashlight", flashlight);
+
+            BakeNavMesh(level.gameObject);
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            AddToBuildSettings();
+            AssetDatabase.SaveAssets();
+            Debug.Log("[ForestCampBuilder] Built " + ScenePath);
+        }
+
+        // ---------------- lighting / atmosphere ----------------
+
+        static void SetupLighting()
+        {
+            var fogColor = new Color(0.035f, 0.045f, 0.06f);
+            RenderSettings.skybox = null;
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.035f, 0.04f, 0.055f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = 0.055f;
+            RenderSettings.fogColor = fogColor;
+            RenderSettings.sun = null;
+
+            // Faint cold moonlight so silhouettes read against the fog.
+            var moon = new GameObject("Moonlight").AddComponent<Light>();
+            moon.type = LightType.Directional;
+            moon.color = new Color(0.55f, 0.65f, 0.9f);
+            moon.intensity = 0.06f;
+            moon.shadows = LightShadows.Soft;
+            moon.transform.rotation = Quaternion.Euler(35f, -40f, 0f);
+        }
+
+        // ---------------- level geometry ----------------
+
+        static void BuildGround(Transform parent)
+        {
+            var root = Group(parent, "Ground");
+            const float e = 62f; // ground half-size (a bit beyond the fence)
+            // Four slabs around the lake hole.
+            Slab(root, "Ground W", -e, Lake.xMin, -e, e);
+            Slab(root, "Ground E", Lake.xMax, e, -e, e);
+            Slab(root, "Ground S", Lake.xMin, Lake.xMax, -e, Lake.yMin);
+            Slab(root, "Ground N", Lake.xMin, Lake.xMax, Lake.yMax, e);
+
+            var lakeRoot = Group(root, "Lake");
+            Box(lakeRoot, "Lake Bed", new Vector3(Lake.center.x, -2.5f, Lake.center.y), new Vector3(Lake.width, 1f, Lake.height), "Mud");
+            var water = Box(lakeRoot, "Water", new Vector3(Lake.center.x, -0.35f, Lake.center.y), new Vector3(Lake.width, 0.02f, Lake.height), "Water");
+            Object.DestroyImmediate(water.GetComponent<Collider>());
+
+            // Invisible shore walls so nobody falls into the lake; gap where the dock starts.
+            float h = 2.5f;
+            InvisibleWall(lakeRoot, new Vector3(Lake.center.x, h / 2, Lake.yMin), new Vector3(Lake.width, h, 0.3f));
+            InvisibleWall(lakeRoot, new Vector3(Lake.xMin, h / 2, Lake.center.y), new Vector3(0.3f, h, Lake.height));
+            InvisibleWall(lakeRoot, new Vector3(Lake.xMax, h / 2, Lake.center.y), new Vector3(0.3f, h, Lake.height));
+            float gapL = DockPos.x - 1.1f, gapR = DockPos.x + 1.1f;
+            InvisibleWall(lakeRoot, new Vector3((Lake.xMin + gapL) / 2, h / 2, Lake.yMax), new Vector3(gapL - Lake.xMin, h, 0.3f));
+            InvisibleWall(lakeRoot, new Vector3((gapR + Lake.xMax) / 2, h / 2, Lake.yMax), new Vector3(Lake.xMax - gapR, h, 0.3f));
+        }
+
+        static void Slab(Transform parent, string name, float x0, float x1, float z0, float z1)
+        {
+            Box(parent, name, new Vector3((x0 + x1) / 2, -0.5f, (z0 + z1) / 2), new Vector3(x1 - x0, 1f, z1 - z0), "Ground");
+        }
+
+        static void BuildFence(Transform parent, out ExitGate gate)
+        {
+            var root = Group(parent, "Perimeter Fence");
+            const float height = 3.2f, gateHalf = 3f;
+            // Each side as a solid-ish board fence (tall enough that you can't see far past it).
+            FenceRun(root, new Vector3(-Half, 0, -Half), new Vector3(-gateHalf, 0, -Half), height);
+            FenceRun(root, new Vector3(gateHalf, 0, -Half), new Vector3(Half, 0, -Half), height);
+            FenceRun(root, new Vector3(-Half, 0, Half), new Vector3(Half, 0, Half), height);
+            FenceRun(root, new Vector3(-Half, 0, -Half), new Vector3(-Half, 0, Half), height);
+            FenceRun(root, new Vector3(Half, 0, -Half), new Vector3(Half, 0, Half), height);
+
+            // Gate: two posts, an arch board, two door leaves hinged on the posts.
+            var gateGo = new GameObject("Exit Gate");
+            gateGo.transform.SetParent(root, false);
+            gateGo.transform.position = GatePos;
+            Box(gateGo.transform, "Post L", new Vector3(-gateHalf - 0.2f, 2.2f, 0), new Vector3(0.5f, 4.4f, 0.5f), "Wood");
+            Box(gateGo.transform, "Post R", new Vector3(gateHalf + 0.2f, 2.2f, 0), new Vector3(0.5f, 4.4f, 0.5f), "Wood");
+            Box(gateGo.transform, "Arch Sign", new Vector3(0, 4.3f, 0), new Vector3(gateHalf * 2 + 1.4f, 0.7f, 0.25f), "WoodDark");
+
+            var left = new GameObject("Door L").transform;
+            left.SetParent(gateGo.transform, false);
+            left.localPosition = new Vector3(-gateHalf, 0, 0);
+            Box(left, "Leaf", new Vector3(gateHalf / 2, 1.5f, 0), new Vector3(gateHalf - 0.05f, 3f, 0.15f), "Metal");
+            var right = new GameObject("Door R").transform;
+            right.SetParent(gateGo.transform, false);
+            right.localPosition = new Vector3(gateHalf, 0, 0);
+            Box(right, "Leaf", new Vector3(-gateHalf / 2, 1.5f, 0), new Vector3(gateHalf - 0.05f, 3f, 0.15f), "Metal");
+
+            // Small lamp on the gate: red while locked, green when open. Also helps the player find the exit.
+            var lamp = new GameObject("Lock Light").AddComponent<Light>();
+            lamp.transform.SetParent(gateGo.transform, false);
+            lamp.transform.localPosition = new Vector3(0, 3.6f, 0.6f);
+            lamp.type = LightType.Point;
+            lamp.color = new Color(1f, 0.15f, 0.1f);
+            lamp.range = 7f;
+            lamp.intensity = 1.5f;
+
+            // Exit trigger sits just outside the fence.
+            var trigger = gateGo.AddComponent<BoxCollider>();
+            trigger.isTrigger = true;
+            trigger.center = new Vector3(0, 1.5f, -3f);
+            trigger.size = new Vector3(gateHalf * 2, 3f, 2f);
+
+            gate = gateGo.AddComponent<ExitGate>();
+            SetRef(gate, "leftDoor", left);
+            SetRef(gate, "rightDoor", right);
+            SetRef(gate, "lockLight", lamp);
+
+            // Dead-end pocket outside the gate so the world doesn't just end.
+            Box(root, "Outside Wall", new Vector3(0, 1.5f, -Half - 7f), new Vector3(20f, 3f, 0.5f), "WoodDark");
+        }
+
+        static void FenceRun(Transform parent, Vector3 a, Vector3 b, float height)
+        {
+            Vector3 dir = b - a;
+            float len = dir.magnitude;
+            var run = new GameObject("Fence").transform;
+            run.SetParent(parent, false);
+            run.position = (a + b) / 2;
+            run.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
+            Box(run, "Boards", new Vector3(0, height / 2, 0), new Vector3(0.12f, height, len), "WoodDark");
+            for (float d = -len / 2; d <= len / 2 + 0.01f; d += 4f)
+                Box(run, "Post", new Vector3(0, height / 2 + 0.2f, d), new Vector3(0.3f, height + 0.4f, 0.3f), "Wood");
+        }
+
+        static void BuildCampfire(Transform parent)
+        {
+            var root = Group(parent, "Campfire");
+            root.position = CampfirePos;
+            for (int i = 0; i < 10; i++)
+            {
+                float a = i * Mathf.PI * 2 / 10;
+                var s = Prim(PrimitiveType.Sphere, root, "Stone", new Vector3(Mathf.Cos(a) * 1.1f, 0.1f, Mathf.Sin(a) * 1.1f), new Vector3(0.45f, 0.3f, 0.4f), "Stone");
+                Object.DestroyImmediate(s.GetComponent<Collider>());
+            }
+            var ash = Prim(PrimitiveType.Cylinder, root, "Ash", new Vector3(0, 0.02f, 0), new Vector3(1.8f, 0.02f, 1.8f), "Ash");
+            Object.DestroyImmediate(ash.GetComponent<Collider>());
+            // Log benches around the fire.
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * Mathf.PI / 2 + 0.4f;
+                var log = Prim(PrimitiveType.Cylinder, root, "Log Bench", new Vector3(Mathf.Cos(a) * 3.5f, 0.25f, Mathf.Sin(a) * 3.5f), new Vector3(0.5f, 1.3f, 0.5f), "Wood");
+                log.transform.rotation = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 90f);
+            }
+            var ember = new GameObject("Embers").AddComponent<Light>();
+            ember.transform.SetParent(root, false);
+            ember.transform.localPosition = new Vector3(0, 0.4f, 0);
+            ember.type = LightType.Point;
+            ember.color = new Color(1f, 0.35f, 0.1f);
+            ember.range = 6f;
+            ember.intensity = 1.2f;
+        }
+
+        /// <summary>A 6x6 cabin with a door gap in the front wall. Returns its transform (forward = door side).</summary>
+        static Transform BuildCabin(Transform parent, Vector3 pos, float yaw)
+        {
+            var root = Group(parent, "Cabin");
+            root.position = pos;
+            root.rotation = Quaternion.Euler(0, yaw, 0);
+            const float w = 6f, d = 6f, h = 2.8f, t = 0.2f, door = 1.8f;
+            Box(root, "Floor", new Vector3(0, 0.05f, 0), new Vector3(w, 0.1f, d), "WoodDark");
+            Box(root, "Wall Back", new Vector3(0, h / 2, -d / 2), new Vector3(w, h, t), "Wood");
+            Box(root, "Wall L", new Vector3(-w / 2, h / 2, 0), new Vector3(t, h, d), "Wood");
+            Box(root, "Wall R", new Vector3(w / 2, h / 2, 0), new Vector3(t, h, d), "Wood");
+            float side = (w - door) / 2;
+            Box(root, "Wall Front L", new Vector3(-(door / 2 + side / 2), h / 2, d / 2), new Vector3(side, h, t), "Wood");
+            Box(root, "Wall Front R", new Vector3(door / 2 + side / 2, h / 2, d / 2), new Vector3(side, h, t), "Wood");
+            Box(root, "Lintel", new Vector3(0, h - 0.3f, d / 2), new Vector3(door, 0.6f, t), "Wood");
+            // Pitched roof from two tilted slabs.
+            var r1 = Box(root, "Roof L", new Vector3(-w / 4, h + 0.75f, 0), new Vector3(w / 2 + 0.9f, 0.15f, d + 0.8f), "Roof");
+            r1.transform.localRotation = Quaternion.Euler(0, 0, 28f);
+            var r2 = Box(root, "Roof R", new Vector3(w / 4, h + 0.75f, 0), new Vector3(w / 2 + 0.9f, 0.15f, d + 0.8f), "Roof");
+            r2.transform.localRotation = Quaternion.Euler(0, 0, -28f);
+            // Bunk bed and table, so the inside isn't empty.
+            Box(root, "Bunk", new Vector3(-w / 2 + 0.7f, 0.5f, -1f), new Vector3(1f, 0.15f, 2.2f), "WoodDark");
+            Box(root, "Bunk Top", new Vector3(-w / 2 + 0.7f, 1.6f, -1f), new Vector3(1f, 0.15f, 2.2f), "WoodDark");
+            Box(root, "Table", new Vector3(1.2f, 0.75f, -1.6f), new Vector3(1.4f, 0.08f, 0.9f), "Wood");
+            // Door is +Z; return a transform whose forward points into the room from the door for key placement.
+            var anchor = new GameObject("Inside").transform;
+            anchor.SetParent(root, false);
+            anchor.localPosition = new Vector3(0, 0, 0);
+            anchor.localRotation = Quaternion.identity;
+            return anchor;
+        }
+
+        static void BuildBus(Transform parent)
+        {
+            var root = Group(parent, "Broken Bus");
+            root.position = BusPos;
+            root.rotation = Quaternion.Euler(0, 25f, 0);
+            var body = Box(root, "Body", new Vector3(0, 1.9f, 0), new Vector3(2.6f, 2.6f, 10f), "BusPaint");
+            body.transform.localRotation = Quaternion.Euler(0, 0, -6f); // sunk on one side, flat tyres
+            Box(root, "Windows L", new Vector3(-1.31f, 2.4f, 0.4f), new Vector3(0.02f, 0.8f, 8f), "Glass");
+            Box(root, "Windows R", new Vector3(1.24f, 2.6f, 0.4f), new Vector3(0.02f, 0.8f, 8f), "Glass");
+            foreach (var z in new[] { -3.5f, 3.5f })
+            foreach (var x in new[] { -1.2f, 1.2f })
+            {
+                var wheel = Prim(PrimitiveType.Cylinder, root, "Wheel", new Vector3(x, 0.45f, z), new Vector3(1f, 0.15f, 1f), "Rubber");
+                wheel.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+            }
+        }
+
+        /// <summary>Tower with a stair up to its platform. Returns the platform centre (top surface).</summary>
+        static Vector3 BuildWatchtower(Transform parent)
+        {
+            var root = Group(parent, "Watchtower");
+            root.position = TowerPos;
+            const float top = 5f, size = 3.5f;
+            foreach (var x in new[] { -1f, 1f })
+            foreach (var z in new[] { -1f, 1f })
+                Box(root, "Leg", new Vector3(x * size / 2, top / 2, z * size / 2), new Vector3(0.3f, top, 0.3f), "Wood");
+            Box(root, "Platform", new Vector3(0, top - 0.1f, 0), new Vector3(size + 0.4f, 0.2f, size + 0.4f), "WoodDark");
+            // Railings on three sides; stair arrives on the -X side.
+            Box(root, "Rail N", new Vector3(0, top + 0.5f, size / 2 + 0.15f), new Vector3(size + 0.4f, 1f, 0.1f), "Wood");
+            Box(root, "Rail S", new Vector3(0, top + 0.5f, -size / 2 - 0.15f), new Vector3(size + 0.4f, 1f, 0.1f), "Wood");
+            Box(root, "Rail E", new Vector3(size / 2 + 0.15f, top + 0.5f, 0), new Vector3(0.1f, 1f, size + 0.4f), "Wood");
+            foreach (var x in new[] { -1f, 1f })
+            foreach (var z in new[] { -1f, 1f })
+                Box(root, "Roof Post", new Vector3(x * size / 2, top + 1.2f, z * size / 2), new Vector3(0.15f, 2.4f, 0.15f), "Wood");
+            Box(root, "Roof", new Vector3(0, top + 2.45f, 0), new Vector3(size + 1f, 0.15f, size + 1f), "Roof");
+
+            // Straight stair along -X, rising toward the platform.
+            const float rise = 0.25f, run = 0.45f;
+            int steps = Mathf.CeilToInt(top / rise);
+            var stair = Group(root, "Stair");
+            for (int i = 0; i < steps; i++)
+            {
+                float y = (i + 1) * rise;
+                float x = -size / 2 - 0.2f - (steps - i) * run + run / 2;
+                Box(stair, "Step", new Vector3(x, y / 2, 0), new Vector3(run, y, 1.3f), "Wood");
+            }
+            return TowerPos + new Vector3(0.6f, top, 0);
+        }
+
+        /// <summary>Dock out over the lake. Returns the far end's top surface.</summary>
+        static Vector3 BuildDock(Transform parent)
+        {
+            var root = Group(parent, "Lake Dock");
+            const float len = 13f, width = 2f;
+            var start = DockPos + new Vector3(0, 0, 0.6f);
+            var center = start + new Vector3(0, -0.1f, -len / 2);
+            Box(root, "Deck", center, new Vector3(width, 0.2f, len), "Wood");
+            for (float z = 0; z < len; z += 3f)
+            foreach (var x in new[] { -width / 2, width / 2 })
+                Box(root, "Piling", start + new Vector3(x, -1f, -z - 0.5f), new Vector3(0.25f, 2.2f, 0.25f), "WoodDark");
+            // Invisible rails so you can't step off into the water.
+            InvisibleWall(root, center + new Vector3(-width / 2 - 0.1f, 1.2f, 0), new Vector3(0.2f, 2.5f, len));
+            InvisibleWall(root, center + new Vector3(width / 2 + 0.1f, 1.2f, 0), new Vector3(0.2f, 2.5f, len));
+            InvisibleWall(root, start + new Vector3(0, 1.2f, -len - 0.1f), new Vector3(width, 2.5f, 0.2f));
+            // Rowboat tied at the end.
+            var boat = Box(root, "Rowboat", start + new Vector3(2.2f, -0.35f, -len + 1.5f), new Vector3(1.3f, 0.5f, 3.4f), "WoodDark");
+            boat.transform.rotation = Quaternion.Euler(0, 12f, 4f);
+            return start + new Vector3(0, 0, -len + 1.2f);
+        }
+
+        static void BuildTrees(Transform parent)
+        {
+            var root = Group(parent, "Trees");
+            var rng = new System.Random(1337);
+            var clear = new List<(Vector3 p, float r)>
+            {
+                (CampfirePos, 9f), (KeyCabinPos, 7f), (BusPos, 8f), (TowerPos, 9f), (TowerPos + new Vector3(-8f, 0, 0), 4f), (GatePos, 9f),
+                (MonsterSpawn, 3f),
+                (PlayerSpawn, 5f), (new Vector3(DockPos.x, 0, DockPos.z + 2f), 5f),
+            };
+            foreach (var c in OtherCabins) clear.Add((c, 6.5f));
+
+            int placed = 0, attempts = 0;
+            while (placed < 320 && attempts < 5000)
+            {
+                attempts++;
+                float x = (float)(rng.NextDouble() * 2 - 1) * (Half - 2f);
+                float z = (float)(rng.NextDouble() * 2 - 1) * (Half - 2f);
+                var p = new Vector3(x, 0, z);
+                if (x > Lake.xMin - 2f && x < Lake.xMax + 2f && z > Lake.yMin - 2f && z < Lake.yMax + 2f) continue;
+                bool blocked = false;
+                foreach (var (cp, r) in clear)
+                    if ((Flat(p) - Flat(cp)).sqrMagnitude < r * r) { blocked = true; break; }
+                if (blocked) continue;
+
+                // Keep a minimum spacing so the NavMesh stays connected.
+                foreach (Transform t in root)
+                    if ((Flat(t.position) - p).sqrMagnitude < 2.6f * 2.6f) { blocked = true; break; }
+                if (blocked) continue;
+
+                float scale = 0.8f + (float)rng.NextDouble() * 0.6f;
+                BuildTree(root, p, scale, (float)rng.NextDouble() * 360f);
+                placed++;
+            }
+        }
+
+        static void BuildTree(Transform parent, Vector3 pos, float scale, float yaw)
+        {
+            var tree = new GameObject("Pine") { isStatic = true }.transform;
+            tree.SetParent(parent, false);
+            tree.position = pos;
+            tree.rotation = Quaternion.Euler(0, yaw, 0);
+            float trunkH = 4f * scale;
+            Prim(PrimitiveType.Cylinder, tree, "Trunk", new Vector3(0, trunkH / 2, 0), new Vector3(0.35f * scale, trunkH / 2, 0.35f * scale), "Bark").isStatic = true;
+            for (int i = 0; i < 3; i++)
+            {
+                var cone = new GameObject("Foliage", typeof(MeshFilter), typeof(MeshRenderer));
+                cone.transform.SetParent(tree, false);
+                cone.transform.localPosition = new Vector3(0, (1.6f + i * 1.6f) * scale, 0);
+                float s = (3.2f - i * 0.8f) * scale;
+                cone.transform.localScale = new Vector3(s, 2.8f * scale, s);
+                cone.GetComponent<MeshFilter>().sharedMesh = coneMesh;
+                cone.GetComponent<MeshRenderer>().sharedMaterial = mats["Pine"];
+                cone.isStatic = true;
+            }
+        }
+
+        // ---------------- actors ----------------
+
+        static void BuildKey(string name, Vector3 pos, string landmark)
+        {
+            var key = new GameObject(name);
+            key.transform.position = pos;
+            var shaft = Prim(PrimitiveType.Cube, key.transform, "Shaft", new Vector3(0, 0, 0), new Vector3(0.05f, 0.05f, 0.35f), "Brass");
+            Object.DestroyImmediate(shaft.GetComponent<Collider>());
+            var ring = Prim(PrimitiveType.Cylinder, key.transform, "Bow", new Vector3(0, 0, 0.22f), new Vector3(0.16f, 0.02f, 0.16f), "Brass");
+            ring.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+            Object.DestroyImmediate(ring.GetComponent<Collider>());
+            var bit = Prim(PrimitiveType.Cube, key.transform, "Bit", new Vector3(0, -0.06f, -0.14f), new Vector3(0.04f, 0.1f, 0.06f), "Brass");
+            Object.DestroyImmediate(bit.GetComponent<Collider>());
+
+            var col = key.AddComponent<SphereCollider>();
+            col.radius = 0.9f;
+            col.isTrigger = true;
+            var pickup = key.AddComponent<KeyPickup>();
+            var so = new SerializedObject(pickup);
+            so.FindProperty("landmark").stringValue = landmark;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            // Faint glint so a key can be spotted in the flashlight beam / up close.
+            var glint = new GameObject("Glint").AddComponent<Light>();
+            glint.transform.SetParent(key.transform, false);
+            glint.type = LightType.Point;
+            glint.color = new Color(1f, 0.85f, 0.5f);
+            glint.range = 2.2f;
+            glint.intensity = 0.8f;
+        }
+
+        static PlayerController BuildPlayer(out Flashlight flashlight, out Volume volume)
+        {
+            var go = new GameObject("Player");
+            go.transform.position = PlayerSpawn;
+            go.transform.rotation = Quaternion.identity; // facing north, into the camp
+            var cc = go.AddComponent<CharacterController>();
+            cc.height = 1.8f;
+            cc.radius = 0.35f;
+            cc.center = new Vector3(0, 0.9f, 0);
+            cc.stepOffset = 0.35f;
+            cc.slopeLimit = 50f;
+
+            var pivot = new GameObject("Camera Pivot").transform;
+            pivot.SetParent(go.transform, false);
+            pivot.localPosition = new Vector3(0, 1.6f, 0);
+
+            var camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            camGo.transform.SetParent(pivot, false);
+            var cam = camGo.AddComponent<Camera>();
+            cam.fieldOfView = 70f;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 120f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = RenderSettings.fogColor;
+            camGo.AddComponent<AudioListener>();
+            var camData = camGo.AddComponent<UniversalAdditionalCameraData>();
+            camData.renderPostProcessing = true;
+
+            var lightGo = new GameObject("Flashlight");
+            lightGo.transform.SetParent(camGo.transform, false);
+            lightGo.transform.localPosition = new Vector3(0.25f, -0.25f, 0.2f);
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Spot;
+            light.color = new Color(1f, 0.93f, 0.8f);
+            light.range = 28f;
+            light.spotAngle = 52f;
+            light.innerSpotAngle = 22f;
+            light.intensity = 9f;
+            light.shadows = LightShadows.Soft;
+            flashlight = lightGo.AddComponent<Flashlight>();
+
+            var player = go.AddComponent<PlayerController>();
+            SetRef(player, "cameraPivot", pivot);
+
+            volume = BuildVolume();
+            return player;
+        }
+
+        static Volume BuildVolume()
+        {
+            string path = GeneratedDir + "/ForestCampVolume.asset";
+            AssetDatabase.DeleteAsset(path);
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, path);
+
+            var vignette = profile.Add<Vignette>(true);
+            vignette.intensity.Override(0.32f);
+            vignette.smoothness.Override(0.5f);
+            vignette.color.Override(Color.black);
+            var grain = profile.Add<FilmGrain>(true);
+            grain.type.Override(FilmGrainLookup.Medium3);
+            grain.intensity.Override(0.15f);
+            var aberration = profile.Add<ChromaticAberration>(true);
+            aberration.intensity.Override(0f);
+            var color = profile.Add<ColorAdjustments>(true);
+            color.saturation.Override(-35f);
+            color.postExposure.Override(0.2f);
+            var tone = profile.Add<Tonemapping>(true);
+            tone.mode.Override(TonemappingMode.ACES);
+            foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+
+            var go = new GameObject("Post Processing");
+            var volume = go.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.priority = 10;
+            volume.sharedProfile = profile;
+            return volume;
+        }
+
+        static MonsterAI BuildMonster(PlayerController player, Flashlight flashlight)
+        {
+            var go = new GameObject("Monster");
+            go.transform.position = MonsterSpawn;
+
+            // Placeholder body: tall, thin, dark. The final creature is a design decision still to make.
+            var body = Prim(PrimitiveType.Capsule, go.transform, "Body (placeholder)", new Vector3(0, 1.6f, 0), new Vector3(0.7f, 1.6f, 0.7f), "Monster");
+            Object.DestroyImmediate(body.GetComponent<Collider>());
+            var col = go.AddComponent<CapsuleCollider>();
+            col.height = 3.2f;
+            col.radius = 0.4f;
+            col.center = new Vector3(0, 1.6f, 0);
+
+            var eyes = new GameObject("Eyes").transform;
+            eyes.SetParent(go.transform, false);
+            eyes.localPosition = new Vector3(0, 2.8f, 0.2f);
+
+            var agent = go.AddComponent<NavMeshAgent>();
+            agent.radius = 0.45f;
+            agent.height = 3.2f;
+            agent.acceleration = 14f;
+            agent.angularSpeed = 360f;
+            agent.stoppingDistance = 0.3f;
+            agent.autoBraking = false;
+
+            var points = new List<Transform>();
+            var root = new GameObject("Monster Patrol Points").transform;
+            Vector3[] spots =
+            {
+                MonsterSpawn, TowerPos + new Vector3(-8, 0, -4), OtherCabins[1] + new Vector3(4, 0, -6),
+                new Vector3(20, 0, -10), DockPos + new Vector3(-6, 0, 6), new Vector3(10, 0, -32),
+                new Vector3(-12, 0, -38), BusPos + new Vector3(7, 0, 6), OtherCabins[0] + new Vector3(4, 0, 6),
+                KeyCabinPos + new Vector3(6, 0, 4), CampfirePos + new Vector3(5, 0, -5), new Vector3(-40, 0, 20),
+                new Vector3(-30, 0, 44), new Vector3(42, 0, 10),
+            };
+            for (int i = 0; i < spots.Length; i++)
+            {
+                var p = new GameObject("Patrol " + i).transform;
+                p.SetParent(root, false);
+                p.position = spots[i];
+                points.Add(p);
+            }
+
+            var ai = go.AddComponent<MonsterAI>();
+            SetRef(ai, "player", player);
+            SetRef(ai, "flashlight", flashlight);
+            SetRef(ai, "eyes", eyes);
+            var so = new SerializedObject(ai);
+            var arr = so.FindProperty("patrolPoints");
+            arr.arraySize = points.Count;
+            for (int i = 0; i < points.Count; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = points[i];
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return ai;
+        }
+
+        // ---------------- navmesh ----------------
+
+        static void BakeNavMesh(GameObject level)
+        {
+            var surface = level.AddComponent<NavMeshSurface>();
+            surface.collectObjects = CollectObjects.Children;
+            surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+            surface.BuildNavMesh();
+
+            string path = GeneratedDir + "/ForestCampNavMesh.asset";
+            AssetDatabase.DeleteAsset(path);
+            AssetDatabase.CreateAsset(surface.navMeshData, path);
+            SetRef(surface, "m_NavMeshData", surface.navMeshData);
+        }
+
+        // ---------------- helpers ----------------
+
+        static void CreateMaterials()
+        {
+            mats = new Dictionary<string, Material>();
+            void M(string name, Color c, float smooth = 0.1f, Color? emission = null)
+            {
+                string path = $"{GeneratedDir}/M_{name}.mat";
+                var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null)
+                {
+                    mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                    AssetDatabase.CreateAsset(mat, path);
+                }
+                mat.SetColor("_BaseColor", c);
+                mat.SetFloat("_Smoothness", smooth);
+                if (emission.HasValue)
+                {
+                    mat.EnableKeyword("_EMISSION");
+                    mat.SetColor("_EmissionColor", emission.Value);
+                    mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                }
+                EditorUtility.SetDirty(mat);
+                mats[name] = mat;
+            }
+            M("Ground", new Color(0.13f, 0.14f, 0.1f));
+            M("Mud", new Color(0.05f, 0.05f, 0.04f));
+            M("Water", new Color(0.02f, 0.04f, 0.06f), 0.95f);
+            M("Bark", new Color(0.16f, 0.11f, 0.08f));
+            M("Pine", new Color(0.07f, 0.13f, 0.08f));
+            M("Wood", new Color(0.32f, 0.24f, 0.17f));
+            M("WoodDark", new Color(0.2f, 0.15f, 0.11f));
+            M("Roof", new Color(0.15f, 0.14f, 0.14f));
+            M("Stone", new Color(0.3f, 0.3f, 0.3f));
+            M("Ash", new Color(0.08f, 0.07f, 0.07f), 0f, new Color(0.25f, 0.06f, 0.01f));
+            M("Metal", new Color(0.25f, 0.26f, 0.28f), 0.5f);
+            M("BusPaint", new Color(0.45f, 0.36f, 0.12f), 0.3f);
+            M("Glass", new Color(0.05f, 0.06f, 0.07f), 0.9f);
+            M("Rubber", new Color(0.04f, 0.04f, 0.04f));
+            M("Brass", new Color(0.85f, 0.65f, 0.25f), 0.8f, new Color(0.3f, 0.22f, 0.06f));
+            M("Monster", new Color(0.015f, 0.015f, 0.02f), 0.05f);
+            M("Invisible", Color.clear);
+        }
+
+        static Mesh CreateConeMesh()
+        {
+            string path = GeneratedDir + "/PineCone.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null) return existing;
+
+            const int seg = 10;
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            // Side faces: unit cone, base radius 0.5 at y=0, tip at y=1. Separate verts per face = faceted low-poly look.
+            for (int i = 0; i < seg; i++)
+            {
+                float a0 = i * Mathf.PI * 2 / seg, a1 = (i + 1) * Mathf.PI * 2 / seg;
+                int b = verts.Count;
+                verts.Add(new Vector3(Mathf.Cos(a0) * 0.5f, 0, Mathf.Sin(a0) * 0.5f));
+                verts.Add(new Vector3(0, 1, 0));
+                verts.Add(new Vector3(Mathf.Cos(a1) * 0.5f, 0, Mathf.Sin(a1) * 0.5f));
+                tris.AddRange(new[] { b, b + 1, b + 2 });
+            }
+            int c = verts.Count;
+            verts.Add(Vector3.zero);
+            for (int i = 0; i < seg; i++)
+            {
+                float a0 = i * Mathf.PI * 2 / seg, a1 = (i + 1) * Mathf.PI * 2 / seg;
+                int b = verts.Count;
+                verts.Add(new Vector3(Mathf.Cos(a0) * 0.5f, 0, Mathf.Sin(a0) * 0.5f));
+                verts.Add(new Vector3(Mathf.Cos(a1) * 0.5f, 0, Mathf.Sin(a1) * 0.5f));
+                tris.AddRange(new[] { c, b, b + 1 });
+            }
+            var mesh = new Mesh { name = "PineCone" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
+        static Transform Group(Transform parent, string name)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            return t;
+        }
+
+        static GameObject Prim(PrimitiveType type, Transform parent, string name, Vector3 localPos, Vector3 localScale, string mat)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = localScale;
+            go.GetComponent<MeshRenderer>().sharedMaterial = mats[mat];
+            return go;
+        }
+
+        static GameObject Box(Transform parent, string name, Vector3 localPos, Vector3 size, string mat)
+        {
+            var go = Prim(PrimitiveType.Cube, parent, name, localPos, size, mat);
+            go.isStatic = true;
+            return go;
+        }
+
+        static void InvisibleWall(Transform parent, Vector3 pos, Vector3 size)
+        {
+            var go = new GameObject("Invisible Wall");
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.AddComponent<BoxCollider>().size = size;
+            go.isStatic = true;
+        }
+
+        static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0, v.z);
+
+        static void SetRef(Object target, string field, Object value)
+        {
+            var so = new SerializedObject(target);
+            var prop = so.FindProperty(field);
+            if (prop == null)
+            {
+                Debug.LogError($"[ForestCampBuilder] {target.GetType().Name} has no field '{field}'");
+                return;
+            }
+            prop.objectReferenceValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void AddToBuildSettings()
+        {
+            var list = new List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(ScenePath, true) };
+            foreach (var s in EditorBuildSettings.scenes)
+                if (s.path != ScenePath) list.Add(s);
+            EditorBuildSettings.scenes = list.ToArray();
+        }
+    }
+}
