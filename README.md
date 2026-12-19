@@ -36,9 +36,9 @@ Creatures walk on a NavMesh and never teleport. Each one patrols, investigates n
 
 ## Technical highlights
 
-- **Everything is built from code, with no store assets.**
-  - **Level:** `Stalker ▸ Build Forest Camp Scene` (`ForestCampBuilder.cs`) generates the scene: terrain, cabins, lake, dock, bus, watchtower, fence, 320 trees, keys, the creatures and their routes. It also bakes the NavMesh.
-  - **3D models:** made by Python scripts for Blender (`Tools/Blender/`). Each creature is made of parts whose pivots sit at the joints, so no rig is needed.
+- **Almost everything is built from code.** The only exceptions are three downloaded scenery models (see Credits).
+  - **Level:** `Stalker ▸ Build Forest Camp Scene` (`ForestCampBuilder.cs`) generates the scene: terrain, cabins, lake, dock, bus, watchtower, fence, 320 trees (downloaded pines plus our own dead trees), keys, the creatures and their routes. It also bakes the NavMesh.
+  - **3D models:** the creatures and dead trees are made by Python scripts for Blender (`Tools/Blender/`). `convert_gltf.py` turns downloaded glTF models into FBX for Unity. Each creature is made of parts whose pivots sit at the joints, so no rig is needed.
   - **Animation:** `MonsterAnimator` swings those parts according to the agent's speed. It also handles Rootback's stump pose, Antler Hollow's stop-motion jerks, and creatures rising out of the lake or ground.
   - **Sound:** `SoundSynth` creates every sound at runtime from noise, oscillators, filters and envelopes: wind, footsteps, wood cracks, bone clicks, a gate creak, chase stingers, howls and a heartbeat.
 - **AI:** `MonsterAI` is a state machine (Dormant → Patrol → Investigate → Chase → Search, plus Rooted). It uses line-of-sight raycasts, hearing that depends on noise, and options per creature for ambush, freezing in light and territory.
@@ -76,3 +76,13 @@ blender -b --factory-startup --python Tools/Blender/build_props.py
 Then rebuild the level with **Stalker ▸ Build Forest Camp Scene** in Unity.
 
 ![Rootback posing as a dead stump](docs/images/rootback.jpg)
+
+## Credits
+
+These scenery models are used under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Their textures were downscaled and darkened to fit the game:
+
+- "[Pine Tree - PS1 Low Poly](https://sketchfab.com/3d-models/pine-tree-ps1-low-poly-d71ceeb303644e649d09fe8038aa5e47)" by [Wersaus33](https://sketchfab.com/wersaus33)
+- "[Worn Shed PBR Game-Ready](https://sketchfab.com/3d-models/worn-shed-pbr-game-ready-be6edd62e55a4f9a99da940fc164a5b9)" by [donnichols](https://sketchfab.com/donnichols)
+- "[Abandoned School Bus - Rusty Low Poly bus](https://sketchfab.com/3d-models/abandoned-school-bus-rusty-low-poly-bus-3711f6512b5d4a8fb15c6a6a1ffb1dfc)" by [nyronix](https://sketchfab.com/nyronix)
+
+Everything else (code, creatures, dead trees, sounds, level) was made for this project.

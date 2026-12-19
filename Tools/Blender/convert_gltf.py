@@ -4,9 +4,12 @@ Converts downloaded glTF models to FBX for Unity (the project has no glTF import
 Run from the repo root:
     blender -b --factory-startup --python Tools/Blender/convert_gltf.py -- <folder with unzipped models>
 
-Each subfolder <Name>/ holding a scene.gltf becomes Assets/Art/Scenery/<Name>.fbx with its
-textures embedded. Models are recentred so their origin sits at the bottom centre, which is
+Each subfolder <Name>/ holding a scene.gltf becomes Assets/Art/Scenery/<Name>.fbx; its colour and
+normal maps are copied to Assets/Art/Scenery/Textures/<Name>/ (the Unity builder makes the materials). Models are recentred so their origin sits at the bottom centre, which is
 what the Unity scene builder expects when it places and scales them.
+
+Shrink large downloaded textures first (they are often 2048-4096 px). On macOS, only the big ones:
+    find <folder> -path '*/textures/*' -size +1000k -exec sips -Z 1024 {} \;
 """
 import os
 import sys
@@ -53,7 +56,13 @@ for name in sorted(os.listdir(src)):
     path = os.path.join(out_dir, name + ".fbx")
     bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"EMPTY", "MESH"},
                              apply_unit_scale=True, apply_scale_options="FBX_SCALE_UNITS",
-                             axis_forward="-Z", axis_up="Y", path_mode="COPY", embed_textures=True,
+                             axis_forward="-Z", axis_up="Y", path_mode="STRIP",
                              mesh_smooth_type="FACE", add_leaf_bones=False)
     size = hi - lo
+    import shutil
+    tex_out = os.path.join(out_dir, "Textures", name)
+    os.makedirs(tex_out, exist_ok=True)
+    for f in os.listdir(os.path.join(folder, "textures")):
+        if "_baseColor" in f or "_normal" in f:
+            shutil.copy2(os.path.join(folder, "textures", f), tex_out)
     print(f"converted {name}: {size.x:.2f} x {size.y:.2f} x {size.z:.2f} m -> {path}")

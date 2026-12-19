@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.Experimental.Rendering;
 using Unity.Scripting.LifecycleManagement;
 using ForestCamp.Audio;
 
@@ -66,7 +67,7 @@ namespace ForestCamp.EditorTools
             for (int i = 0; i < OtherCabins.Length; i++)
             {
                 var cabin = BuildCabin(level, OtherCabins[i], OtherCabinYaws[i]);
-                batterySpots.Add(cabin.TransformPoint(new Vector3(1.2f, 0.95f, -1.6f))); // on the table
+                batterySpots.Add(PorchSpot(cabin, -0.4f, 0.12f)); // on the porch
             }
             BuildBus(level);
             var towerTop = BuildWatchtower(level);
@@ -76,7 +77,7 @@ namespace ForestCamp.EditorTools
             var gm = new GameObject("GameManager").AddComponent<GameManager>();
             new GameObject("Ambient Audio").AddComponent<AmbientAudio>();
 
-            BuildKey("Key - Cabin", keyCabin.position + keyCabin.forward * -1.5f + Vector3.up * 0.6f, "Cabin");
+            BuildKey("Key - Cabin", PorchSpot(keyCabin, 0f, 0.6f), "Cabin");
             BuildKey("Key - Dock", dockEnd + Vector3.up * 0.6f, "Dock");
             BuildKey("Key - Bus", BusPos + Quaternion.Euler(0, 25f, 0) * new Vector3(2.6f, 0.6f, 1.5f), "Bus");
             BuildKey("Key - Watchtower", towerTop + Vector3.up * 0.6f, "Watchtower");
@@ -257,53 +258,59 @@ namespace ForestCamp.EditorTools
             ember.intensity = 45f; // candela
         }
 
-        /// <summary>A 6x6 cabin with a door gap in the front wall. Returns its transform (forward = door side).</summary>
+        /// <summary>
+        /// A cabin: the downloaded "Worn Shed" model (Assets/Art/Scenery/Shed.fbx) with mesh colliders.
+        /// Its door is closed, so things are left on the covered porch at the front-left (local -Z side).
+        /// Returns the cabin root; use PorchSpot() for positions on the porch.
+        /// </summary>
         static Transform BuildCabin(Transform parent, Vector3 pos, float yaw)
         {
             var root = Group(parent, "Cabin");
             root.position = pos;
             root.rotation = Quaternion.Euler(0, yaw, 0);
-            const float w = 6f, d = 6f, h = 2.8f, t = 0.2f, door = 2.3f;
-            Box(root, "Floor", new Vector3(0, 0.05f, 0), new Vector3(w, 0.1f, d), "WoodDark");
-            Box(root, "Wall Back", new Vector3(0, h / 2, -d / 2), new Vector3(w, h, t), "Wood");
-            Box(root, "Wall L", new Vector3(-w / 2, h / 2, 0), new Vector3(t, h, d), "Wood");
-            Box(root, "Wall R", new Vector3(w / 2, h / 2, 0), new Vector3(t, h, d), "Wood");
-            float side = (w - door) / 2;
-            Box(root, "Wall Front L", new Vector3(-(door / 2 + side / 2), h / 2, d / 2), new Vector3(side, h, t), "Wood");
-            Box(root, "Wall Front R", new Vector3(door / 2 + side / 2, h / 2, d / 2), new Vector3(side, h, t), "Wood");
-            Box(root, "Lintel", new Vector3(0, h - 0.15f, d / 2), new Vector3(door, 0.3f, t), "Wood");
-            // Pitched roof from two tilted slabs.
-            var r1 = Box(root, "Roof L", new Vector3(-w / 4, h + 0.75f, 0), new Vector3(w / 2 + 0.9f, 0.15f, d + 0.8f), "Roof");
-            r1.transform.localRotation = Quaternion.Euler(0, 0, 28f);
-            var r2 = Box(root, "Roof R", new Vector3(w / 4, h + 0.75f, 0), new Vector3(w / 2 + 0.9f, 0.15f, d + 0.8f), "Roof");
-            r2.transform.localRotation = Quaternion.Euler(0, 0, -28f);
-            // Bunk bed and table, so the inside isn't empty.
-            Box(root, "Bunk", new Vector3(-w / 2 + 0.7f, 0.5f, -1f), new Vector3(1f, 0.15f, 2.2f), "WoodDark");
-            Box(root, "Bunk Top", new Vector3(-w / 2 + 0.7f, 1.6f, -1f), new Vector3(1f, 0.15f, 2.2f), "WoodDark");
-            Box(root, "Table", new Vector3(1.2f, 0.75f, -1.6f), new Vector3(1.4f, 0.08f, 0.9f), "Wood");
-            // Door is +Z; return a transform whose forward points into the room from the door for key placement.
-            var anchor = new GameObject("Inside").transform;
-            anchor.SetParent(root, false);
-            anchor.localPosition = new Vector3(0, 0, 0);
-            anchor.localRotation = Quaternion.identity;
-            return anchor;
+            var visual = Instantiate("Assets/Art/Scenery/Shed.fbx", root);
+            visual.transform.localScale = Vector3.one * 0.01f; // the model is in centimetres
+            SceneryMaterials(visual, "Shed", 0.5f);
+            foreach (var mf in visual.GetComponentsInChildren<MeshFilter>())
+            {
+                if (mf.sharedMesh == null) continue;
+                mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+            }
+            foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = true;
+            return root;
         }
 
+        /// <summary>A point on a cabin's porch floor, raised by 'height'. lateral moves along the porch.</summary>
+        static Vector3 PorchSpot(Transform cabin, float lateral, float height)
+        {
+            Physics.SyncTransforms();
+            Vector3 above = cabin.TransformPoint(new Vector3(-2.2f + lateral, 1.8f, -0.9f)); // below the porch roof
+            float y = Physics.Raycast(above, Vector3.down, out RaycastHit hit, 5f) ? hit.point.y : cabin.position.y;
+            return new Vector3(above.x, y + height, above.z);
+        }
+
+        /// <summary>The downloaded "Abandoned School Bus" model, with a box collider around its body.</summary>
         static void BuildBus(Transform parent)
         {
             var root = Group(parent, "Broken Bus");
             root.position = BusPos;
             root.rotation = Quaternion.Euler(0, 25f, 0);
-            var body = Box(root, "Body", new Vector3(0, 1.9f, 0), new Vector3(2.6f, 2.6f, 10f), "BusPaint");
-            body.transform.localRotation = Quaternion.Euler(0, 0, -6f); // sunk on one side, flat tyres
-            Box(root, "Windows L", new Vector3(-1.31f, 2.4f, 0.4f), new Vector3(0.02f, 0.8f, 8f), "Glass");
-            Box(root, "Windows R", new Vector3(1.24f, 2.6f, 0.4f), new Vector3(0.02f, 0.8f, 8f), "Glass");
-            foreach (var z in new[] { -3.5f, 3.5f })
-            foreach (var x in new[] { -1.2f, 1.2f })
+            var visual = Instantiate("Assets/Art/Scenery/Bus.fbx", root);
+            visual.transform.localScale = Vector3.one * 1.05f;
+            SceneryMaterials(visual, "Bus", 0.55f);
+            // Collider from the model's bounds, in the root's local space.
+            var b = new Bounds();
+            bool first = true;
+            foreach (var r in visual.GetComponentsInChildren<Renderer>())
             {
-                var wheel = Prim(PrimitiveType.Cylinder, root, "Wheel", new Vector3(x, 0.45f, z), new Vector3(1f, 0.15f, 1f), "Rubber");
-                wheel.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+                var lb = new Bounds(root.InverseTransformPoint(r.bounds.center), Vector3.zero);
+                foreach (var c in new[] { r.bounds.min, r.bounds.max }) lb.Encapsulate(root.InverseTransformPoint(c));
+                if (first) { b = lb; first = false; } else b.Encapsulate(lb);
             }
+            var box = root.gameObject.AddComponent<BoxCollider>();
+            box.center = b.center;
+            box.size = new Vector3(b.size.x * 0.9f, b.size.y, b.size.z * 0.95f);
+            foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = true;
         }
 
         /// <summary>Tower with a stair up to its platform. Returns the platform centre (top surface).</summary>
@@ -393,24 +400,28 @@ namespace ForestCamp.EditorTools
             }
         }
 
-        static readonly string[] TreeModels = { "PineA", "PineB", "PineC", "PineA", "PineB", "DeadTree" };
+        // "Pine" is the downloaded Sketchfab model (Assets/Art/Scenery); DeadTree is ours (Rootback hides among them).
+        static readonly string[] TreeModels = { "Pine", "Pine", "Pine", "Pine", "Pine", "DeadTree" };
 
         static void BuildTree(Transform parent, Vector3 pos, float scale, float yaw, int variant)
         {
             string model = TreeModels[variant % TreeModels.Length];
+            bool downloaded = model == "Pine";
+            if (downloaded) scale *= 0.6f; // the downloaded pine is 15.7 m tall; this makes them ~8-11 m
             // Keep the FBX's own import rotation: place and turn a pivot above it instead.
             var tree = new GameObject(model);
             tree.transform.SetParent(parent, false);
-            Instantiate($"Assets/Art/Props/{model}.fbx", tree.transform);
+            var visual = Instantiate(downloaded ? "Assets/Art/Scenery/Pine.fbx" : $"Assets/Art/Props/{model}.fbx", tree.transform);
             tree.transform.position = pos;
             tree.transform.rotation = Quaternion.Euler(0, yaw, 0);
             tree.transform.localScale = Vector3.one * scale;
-            RemapMaterials(tree, "Tree_");
-            // Trunk collider only: branches are above head height.
+            if (downloaded) SceneryMaterials(visual, "Pine", 0.45f);
+            else RemapMaterials(tree, "Tree_");
+            // Trunk collider only (0.25 m in world units): branches are above head height.
             var col = tree.AddComponent<CapsuleCollider>();
-            col.radius = 0.22f;
-            col.height = 5f;
-            col.center = new Vector3(0, 2.5f, 0);
+            col.radius = 0.25f / scale;
+            col.height = 5f / scale;
+            col.center = new Vector3(0, 2.5f / scale, 0);
             foreach (var t in tree.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = true;
         }
 
@@ -840,6 +851,67 @@ namespace ForestCamp.EditorTools
             auso.FindProperty("stride").floatValue = c.StepStride;
             auso.ApplyModifiedPropertiesWithoutUndo();
             return ai;
+        }
+
+        /// <summary>
+        /// URP materials for a downloaded model: for each material X on its renderers, uses
+        /// Assets/Art/Scenery/Textures/{model}/X_baseColor.* and X_normal.*. 'darken' tints the colour map
+        /// down so the model sits in the game's dark silhouette look.
+        /// </summary>
+        static void SceneryMaterials(GameObject root, string model, float darken)
+        {
+            string texDir = $"Assets/Art/Scenery/Textures/{model}";
+            foreach (var r in root.GetComponentsInChildren<Renderer>())
+            {
+                var list = r.sharedMaterials;
+                for (int i = 0; i < list.Length; i++)
+                {
+                    if (list[i] == null) continue;
+                    string matName = list[i].name;
+                    string key = $"Scenery_{model}_{matName}";
+                    if (!mats.TryGetValue(key, out var mat))
+                    {
+                        string path = $"{GeneratedDir}/M_{key}.mat";
+                        mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                        if (mat == null)
+                        {
+                            mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                            AssetDatabase.CreateAsset(mat, path);
+                        }
+                        var baseTex = FindTexture(texDir, matName + "_baseColor");
+                        var normal = FindTexture(texDir, matName + "_normal");
+                        mat.SetTexture("_BaseMap", baseTex);
+                        mat.SetColor("_BaseColor", new Color(darken, darken, darken * 1.05f, 1f));
+                        mat.SetFloat("_Smoothness", matName.Contains("Glass") ? 0.6f : 0.1f);
+                        if (normal != null)
+                        {
+                            mat.SetTexture("_BumpMap", normal);
+                            mat.EnableKeyword("_NORMALMAP");
+                        }
+                        // Leaf cards (the pine) need alpha cut-out and both sides drawn.
+                        bool cutout = baseTex != null && AssetDatabase.GetAssetPath(baseTex).EndsWith(".png") && !matName.Contains("Glass")
+                                      && GraphicsFormatUtility.HasAlphaChannel(baseTex.graphicsFormat);
+                        mat.SetFloat("_AlphaClip", cutout ? 1f : 0f);
+                        mat.SetFloat("_Cutoff", 0.5f);
+                        mat.SetFloat("_Cull", cutout ? 0f : 2f);
+                        if (cutout) mat.EnableKeyword("_ALPHATEST_ON"); else mat.DisableKeyword("_ALPHATEST_ON");
+                        EditorUtility.SetDirty(mat);
+                        mats[key] = mat;
+                    }
+                    list[i] = mat;
+                }
+                r.sharedMaterials = list;
+            }
+        }
+
+        static Texture2D FindTexture(string dir, string baseName)
+        {
+            foreach (var ext in new[] { ".png", ".jpeg", ".jpg" })
+            {
+                var t = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/" + baseName + ext);
+                if (t != null) return t;
+            }
+            return null;
         }
 
         static GameObject Instantiate(string assetPath, Transform parent)

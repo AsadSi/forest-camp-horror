@@ -16,5 +16,13 @@ namespace ForestCamp.EditorTools
             importer.importLights = false;
             importer.addCollider = false;
         }
+
+        void OnPreprocessTexture()
+        {
+            // Downloaded scenery: *_normal maps must be imported as normal maps.
+            if (!assetPath.StartsWith("Assets/Art/Scenery/Textures/") || !assetPath.Contains("_normal")) return;
+            var importer = (TextureImporter)assetImporter;
+            importer.textureType = TextureImporterType.NormalMap;
+        }
     }
 }
